@@ -19,6 +19,7 @@ import { CoinsView, UsageView } from './Wallet';
 import { BlockedView, CallForwardingView, CallSettingsView, ChatBackgroundView, ChatSettingsView, VoicemailSettingsView } from './CallChat';
 import { ContactUsView, FaqsView, InviteView, SupportView } from './Help';
 import { tint } from './parts';
+import { site } from '../site';
 
 function Item({ href, onClick, icon, color, label, sub, val, noChev, ext }: {
   href?: string; onClick?: () => void; icon: IconName; color: string; label: string; sub?: string; val?: React.ReactNode; noChev?: boolean; ext?: boolean;
@@ -94,8 +95,8 @@ function ListPane() {
             <Item href="settings/support" icon="headphones" color="accent" label="Chat Support" />
             <Item href="settings/faqs" icon="question" color="warning" label="FAQs" />
             <Item href="settings/contact" icon="mail" color="primary" label="Contact Us" />
-            <Item href="/privacy" ext icon="shieldCheck" color="success" label="Privacy Policy" />
-            <Item href="/terms" ext icon="checklist" color="primary" label="Terms of Use" />
+            <Item href={site('/privacy')} ext icon="shieldCheck" color="success" label="Privacy Policy" />
+            <Item href={site('/terms')} ext icon="checklist" color="primary" label="Terms of Use" />
           </Section>
           <Section title="Web app">
             <div className="item">

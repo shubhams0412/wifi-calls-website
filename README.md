@@ -1,83 +1,64 @@
-# Wi-Fi Calling & Texting — Website + Web App
+# Wi-Fi Calling & Texting — Web App
 
-Next.js (App Router, TypeScript) project containing:
+Next.js (App Router, TypeScript) web app: the iPhone app's screens in the browser, under `/app`
+(`/` redirects there). Sign-in with Firebase phone auth; calls, texts, voicemail, chat and groups
+through the Wi-Fi Calls backend (Symfony mobile API), QuickBlox, Twilio and Vonage.
 
-- **Website** — home, Privacy, Terms and a contact form (`/`, `/privacy`, `/terms`).
-- **Web app** — the iOS app's screens rebuilt for the browser (`/app`): onboarding, paywall,
-  login, Dial, Calls, Messages, Contacts and Settings.
-
-> The web app currently runs on **demo data** stored in the browser (`localStorage`).
-> Connecting it to the real backend is the next phase (see "Real API" below).
+The **marketing website** is a separate project on branch `website`. The web app links to its
+Privacy and Terms pages through `NEXT_PUBLIC_SITE_URL`.
 
 ## Run locally
 
-Requires Node.js 20+.
+Requires Node.js 20+. Copy the variables into `.env.local` (names in `.env.example`).
 
 ```bash
 npm install
-npm run dev          # http://localhost:3000  (web app: http://localhost:3000/app)
+npm run dev          # http://localhost:3000/app
 ```
 
-Other scripts: `npm run build` (production build), `npm start` (serve the build), `npm run typecheck`.
+Other scripts: `npm run build`, `npm start`, `npm run typecheck`.
 
 ## Deploy (Vercel)
 
-1. Import the repository in Vercel (framework: Next.js, no extra settings needed).
-2. Add the environment variables from `.env.example` (only needed for the contact form).
+1. Import the repository in Vercel and pick branch `webapp` (framework: Next.js).
+2. Set the environment variables:
+
+| Variable | Purpose |
+| --- | --- |
+| `WC_API_URL`, `WC_ENCRYPTION_KEY`, `WC_ENCRYPTION_IV`, `WC_JWT_SECRET`, `WC_APP_HEADER_NAME`, `WC_APP_HEADER_VALUE` | Backend API. Server-only. The key and IV must match the backend's (staging uses the iPhone app's) |
+| `WC_QB_APP_ID`, `WC_QB_AUTH_KEY`, `WC_QB_AUTH_SECRET`, `WC_QB_ACCOUNT_KEY`, `WC_QB_API_ENDPOINT` | QuickBlox chat and app-to-app calls. Server-only |
+| `NEXT_PUBLIC_FIREBASE_API_KEY`, `…_APP_ID`, `…_AUTH_DOMAIN`, `…_PROJECT_ID` | Firebase Web app (phone sign-in) |
+| `NEXT_PUBLIC_FIREBASE_APPCHECK_SITE_KEY` | App Check, reCAPTCHA Enterprise (Fraud Defense) site key for this domain |
+| `NEXT_PUBLIC_SITE_URL` | The website's address, for the Privacy / Terms / home links |
+
+Never set `NEXT_PUBLIC_FIREBASE_APPCHECK_DEBUG_TOKEN` on Vercel: it's for local development only.
+
 3. Deploy.
+
+## How it talks to the backend
+
+The browser never calls the backend directly. It calls `/api/wc/<action>`
+(`src/app/api/wc/[action]/route.ts`), which encrypts the body and the `authToken` header
+(AES-256-CBC, as the iPhone app does), keeps the user's `authKey` in an httpOnly cookie and
+forwards to `…/api/v1/wsqr_*`. QuickBlox sessions are signed on the server too
+(`src/server/wc/quickblox.ts`); the browser only receives a session token.
 
 ## Project layout
 
 ```
 src/
   app/
-    (site)/            website pages: /, /privacy, /terms
-    api/contact/       contact form → SMTP (replaces the old send.php)
-    app/               web app routes: /app/dial, /app/calls/…, /app/messages/…, /app/contacts/…, /app/settings/…
-  components/site/     website components (nav, footer, hero animation, contact form)
+    app/               routes: /app/dial, /app/calls/…, /app/messages/…, /app/contacts/…, /app/settings/…
+    api/wc/            backend proxy (one route, many actions)
+  server/wc/           backend client (encryption, JWT) and QuickBlox sign-in. Server-only
   webapp/
-    data.ts            types + demo data
-    store.ts           app data store (zustand, persisted to localStorage)
-    ui.ts              sheets, dialogs, toasts, call/paywall/buy-number state, action gates
-    components/        shell (sidebar / tab bar), overlays, shared UI, pickers
-    flows/             splash, onboarding, rating, paywall, login, permissions
-    calls/             dial pad, recents, voicemail, in-call screens, recordings
-    messages/          SMS + chat threads, broadcasts, groups, buy number
-    contacts/          friends, phonebook, contact details
-    settings/          settings and all sub-screens, support bot
-  styles/              site.css and wa-*.css (scoped under .site-root / .wa-root)
-public/                static assets (app icon)
+    api.ts, sync.ts    browser → /api/wc, and mapping backend data into the store
+    store.ts, data.ts  app data store (zustand, persisted to localStorage) and types
+    chat.ts            QuickBlox chat and groups
+    rtc.ts             app-to-app voice / video / group calls (QuickBlox WebRTC)
+    phone.ts           calls to phone numbers (Twilio or Vonage, chosen by the backend)
+    firebase.ts        phone sign-in and App Check
+    site.ts            links to the separate website
+    components/, flows/, calls/, messages/, contacts/, settings/   screens
+  styles/              wa-*.css (scoped under .wa-root)
 ```
-
-Website styles are scoped under `.site-root` and web-app styles under `.wa-root`, so both
-can live in one app without class-name clashes.
-
-## Blog
-
-Articles come from the blog admin panel (repo `1140_2nd_phone_number_admin_panel`), through its
-Laravel public API: `GET v1/posts`, `GET v1/posts/{slug}`, `GET v1/sitemap`. Responses are
-encrypted (`X-Blog-Encryption: rncryptor-v3` or `aes-256-cbc`); `src/site/blog.ts` decrypts both.
-Our own backend: `https://staging-server.worksqr.com/002099-wificalls-Backend/public/api` (aes-256-cbc).
-
-| Variable | Purpose |
-| --- | --- |
-| `CMS_API_URL` | API base, e.g. `https://secondphonenumber.worksqr.com/api` (testing) |
-| `CMS_ENCRYPTION_KEY` | Blog API key. Server-only. Without it, `/blog` uses `content/blog/*.md` |
-| `CMS_ENCRYPTION_IV` | Only for backends that answer `X-Blog-Encryption: aes-256-cbc` (WiFi Calls Symfony API): the IV seed |
-
-Pages refresh at most once a minute (ISR), so a newly published article appears without a redeploy.
-`/blog` supports `?category=<slug>` and `?page=<n>`; moved slugs redirect; FAQ, CTA, author and
-related articles come from the CMS. Set both variables in Vercel → Settings → Environment Variables.
-
-## Demo tips
-
-- Any phone number and any 6-digit code log you in.
-- **Settings → Reset demo data** starts again from onboarding.
-
-## Real API (next phase)
-
-The iOS app talks to `…/api/v1/wsqr_*` endpoints with AES-256-CBC encrypted bodies and an
-encrypted HS256 JWT in the `authToken` header. Those secrets must **never** reach the browser:
-the plan is Next.js route handlers (`src/app/api/…`) that hold the secrets in environment
-variables, encrypt/sign requests, keep the user's `authKey` in an httpOnly session cookie,
-and forward to the backend. Still needed: the Firebase **web** app config for SMS login.

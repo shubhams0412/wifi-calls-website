@@ -13,6 +13,7 @@ import { alertDialog, closePaywall, toast } from '../ui';
 /** Subscriptions are sold by Apple only (the backend checks App Store receipts). */
 export const APP_STORE_URL = 'https://apps.apple.com/app/id6781677176';
 import { TopBar } from '../components/ui';
+import { site } from '../site';
 
 export type TierView = 'pro' | 'lite';
 interface Plan { id: string; label: string; price: string; desc: string; badge?: [string, string] }
@@ -136,8 +137,8 @@ export function BuyArea({ o }: { o: Offer }) {
         </div>
       </div>
       <div className="foot-chips">
-        <a className="chip" href="/terms" target="_blank" rel="noopener">Terms</a>
-        <a className="chip" href="/privacy" target="_blank" rel="noopener">Privacy</a>
+        <a className="chip" href={site('/terms')} target="_blank" rel="noopener">Terms</a>
+        <a className="chip" href={site('/privacy')} target="_blank" rel="noopener">Privacy</a>
         <button className="chip" onClick={restore}>Restore</button>
       </div>
     </>

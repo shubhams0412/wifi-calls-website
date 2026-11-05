@@ -12,6 +12,7 @@ import { useData } from '../store';
 import { closeSheet, openSheet, toast } from '../ui';
 import { Empty, SheetHead, Spinner, TopBar } from '../components/ui';
 import { tint } from './parts';
+import { site } from '../site';
 
 const PACKS = [
   { coins: 100, price: '$4.99', badge: 'Starter' },
@@ -144,8 +145,8 @@ function AddCoinsSheet() {
         </button>
         <p className="tiny faint center" style={{ margin: 0 }}>Coins are sold through Apple in the iPhone app, and work here too.</p>
         <div className="foot-chips">
-          <a className="chip" href="/terms" target="_blank" rel="noopener">Terms</a>
-          <a className="chip" href="/privacy" target="_blank" rel="noopener">Privacy Policy</a>
+          <a className="chip" href={site('/terms')} target="_blank" rel="noopener">Terms</a>
+          <a className="chip" href={site('/privacy')} target="_blank" rel="noopener">Privacy Policy</a>
         </div>
         </div>
       </div>

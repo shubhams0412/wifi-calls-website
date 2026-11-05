@@ -11,6 +11,7 @@ import { displayName, unreadTotal, useData } from '../store';
 import { closeAllSheets, setNavigate } from '../ui';
 import { stopPlayer } from '../player';
 import { Avatar } from './ui';
+import { site } from '../site';
 
 const TABS: { id: string; label: string; icon: IconName }[] = [
   { id: 'calls', label: 'Calls', icon: 'phone' },
@@ -48,7 +49,7 @@ export default function Shell({ children }: { children: ReactNode }) {
   return (
     <div className="shell">
       <aside className="sidebar">
-        <Link className="brand" href="/" title="Back to website"><span className="app-icon" /><span>Wi-Fi Calling</span></Link>
+        <a className="brand" href={site()} title="Back to website"><span className="app-icon" /><span>Wi-Fi Calling</span></a>
         {TABS.map((t) => (
           <Link key={t.id} href={'/app/' + t.id} className={cx('navitem', t.id === tab && 'active')} title={t.label}>
             <Icon name={t.icon} /><span className="lbl">{t.label}</span>

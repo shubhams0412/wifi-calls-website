@@ -22,6 +22,7 @@ import { Frame, StepHead } from './Frame';
 import {
   ArtAccess, ArtCall, ArtChat, ArtCrown, ArtDone, ArtFeatures, ArtNumber, ArtProfile, ArtReminder, ArtSecure, ArtSms, ArtTimeline,
 } from './Art';
+import { site } from '../site';
 
 /* ---------------- shared bits ---------------- */
 function Cta({ label, onClick, disabled, lead, trail = 'arrowR', pulse, busy }: {
@@ -35,8 +36,8 @@ function Cta({ label, onClick, disabled, lead, trail = 'arrowR', pulse, busy }: 
 }
 const Legal = () => (
   <p className="fx-legal">
-    By continuing you agree to our <a href="/terms" target="_blank" rel="noopener">Terms</a> and{' '}
-    <a href="/privacy" target="_blank" rel="noopener">Privacy Policy</a>
+    By continuing you agree to our <a href={site('/terms')} target="_blank" rel="noopener">Terms</a> and{' '}
+    <a href={site('/privacy')} target="_blank" rel="noopener">Privacy Policy</a>
   </p>
 );
 const SkipBtn = ({ onClick, label = 'Skip' }: { onClick: () => void; label?: string }) => <button className="fx-skip" onClick={onClick}>{label}</button>;
@@ -166,7 +167,7 @@ function Plan() {
     return (
       <Frame stage={1} frac={2 / 4} stepKey="pay1" artKey="pay1" art={<ArtTimeline />} onBack={back}
         actions={<><Cta label="Continue" onClick={next} />
-          <p className="fx-legal"><a href="/terms" target="_blank" rel="noopener">Terms &amp; Conditions</a> · <a href="/privacy" target="_blank" rel="noopener">Privacy Policy</a></p></>}>
+          <p className="fx-legal"><a href={site('/terms')} target="_blank" rel="noopener">Terms &amp; Conditions</a> · <a href={site('/privacy')} target="_blank" rel="noopener">Privacy Policy</a></p></>}>
         <StepHead eyebrow="Free trial" title="How your free trial works" sub="No surprises. Cancel anytime before the trial ends." />
         <div className="card pad timeline">
           {steps.map(([icon, title, sub, on], i) => (
@@ -430,7 +431,7 @@ function AccessStep() {
           );
         })}
       </div>
-      <a className="fx-hint link" href="/privacy" target="_blank" rel="noopener">How we use this — Privacy Policy <Icon name="arrowUpRight" /></a>
+      <a className="fx-hint link" href={site('/privacy')} target="_blank" rel="noopener">How we use this — Privacy Policy <Icon name="arrowUpRight" /></a>
     </Frame>
   );
 }
