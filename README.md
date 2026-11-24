@@ -30,6 +30,7 @@ Other scripts: `npm run build`, `npm start`, `npm run typecheck`.
 | `NEXT_PUBLIC_FIREBASE_API_KEY`, `…_APP_ID`, `…_AUTH_DOMAIN`, `…_PROJECT_ID` | Firebase Web app (phone sign-in) |
 | `NEXT_PUBLIC_FIREBASE_APPCHECK_SITE_KEY` | App Check, reCAPTCHA Enterprise (Fraud Defense) site key for this domain |
 | `NEXT_PUBLIC_SITE_URL` | The website's address, for the Privacy / Terms / home links |
+| `NEXT_PUBLIC_WEB_PAYMENTS` | `1` to sell Lite / Pro / coins on the web with Razorpay (backend `docs/web-payments.md` must be set up first). Unset: buttons point to the iPhone app |
 
 Never set `NEXT_PUBLIC_FIREBASE_APPCHECK_DEBUG_TOKEN` on Vercel: it's for local development only.
 

@@ -3,12 +3,14 @@
 /* PaywallDetailed — the offer screen (Pro/Lite plans). Split into pieces so the first-launch flow can
    place the plan picker in its form column and the feature list in its brand panel, while the
    mid-session cover (PaywallModal) keeps the classic two-column layout. */
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Icon } from '../icons';
 import { APP_NAME, cx } from '../format';
 import { getData, useData } from '../store';
 import { loadCredit } from '../sync';
 import { alertDialog, closePaywall, toast } from '../ui';
+import { buyWebPlan, cancelWebSubscription, loadPayPlans, planSlug, priceLabel, usePay, WEB_PAYMENTS } from '../payments';
+import { Spinner } from '../components/ui';
 
 /** Subscriptions are sold by Apple only (the backend checks App Store receipts). */
 export const APP_STORE_URL = 'https://apps.apple.com/app/id6781677176';
@@ -46,17 +48,35 @@ export function Swap({ pro, children: [proNode, liteNode] }: { pro: boolean; chi
   );
 }
 
-/** Shared selection state. "Buying" opens the App Store (subscriptions are Apple-only), then
-    `onBought` runs so the flow can continue; the plan shows on the web once the backend has it. */
-export function useOffer(onBought: (tier: TierView) => void) {
+/** Shared selection state. With web payments on, "buying" opens Razorpay Checkout (or, before
+    sign-in, remembers the plan and offers it again once signed in); otherwise it opens the App
+    Store. `onBought` runs afterwards so the flow can continue. */
+export function useOffer(onBought: (tier: TierView, web: boolean) => void) {
   const d = useData();
+  const pay = usePay();
   const [tier, setTier] = useState<TierView>('pro');
   const [plan, setPlan] = useState('weekly');
-  const purchase = () => {
+  const signedIn = !!d.user.id;
+  useEffect(() => { if (WEB_PAYMENTS && signedIn && !usePay.getState().loaded) loadPayPlans(); }, [signedIn]);
+  const slug = planSlug(tier, plan);
+  const web = pay.plans.find((p) => p.slug === slug && p.is_available) ?? null;
+  // Before sign-in we can't ask the backend, so the switch alone decides. While the plans load,
+  // stay on the web path (disabled) rather than flashing the App Store fallback.
+  const loading = WEB_PAYMENTS && signedIn && !pay.loaded;
+  const webMode = WEB_PAYMENTS && (signedIn ? loading || (pay.available && !!web) : true);
+  const purchase = async () => {
+    if (loading) return;
+    if (webMode) {
+      if (!signedIn) { await buyWebPlan(slug); onBought(tier, true); return; } // remembered for after sign-in
+      if (await buyWebPlan(slug)) onBought(tier, true);
+      return;
+    }
     window.open(APP_STORE_URL, '_blank', 'noopener');
-    onBought(tier);
+    onBought(tier, false);
   };
-  return { tier, setTier: (t: TierView) => { setTier(t); setPlan('weekly'); }, plan, setPlan, purchase, owned: d.tier === tier, current: d.tier };
+  const busy = pay.busy === slug || pay.confirming || loading;
+  return { tier, setTier: (t: TierView) => { setTier(t); setPlan('weekly'); }, plan, setPlan, purchase, owned: d.tier === tier, current: d.tier,
+    webMode, signedIn, busy, priceOf: (period: string) => pay.plans.find((p) => p.slug === planSlug(tier, period)) ?? null, subscription: pay.subscription };
 }
 type Offer = ReturnType<typeof useOffer>;
 
@@ -81,7 +101,7 @@ export function PlanList({ o }: { o: Offer }) {
             {p.badge && <span className="plan-badge" style={{ background: p.badge[1] }}>{p.badge[0]}</span>}
             <span className="radio">{on && <Icon name="check" />}</span>
             <span style={{ flex: 1, textAlign: 'left' }}><span className="pl">{p.label}</span><span className="pd">{p.desc}</span></span>
-            <span className="pp">{p.price}</span>
+            <span className="pp">{(() => { const w = o.priceOf(p.id); return w ? priceLabel(w) : p.price; })()}</span>
           </button>
         );
       })}
@@ -103,11 +123,24 @@ export function FeatureList({ pro, className }: { pro: boolean; className?: stri
 /** Re-reads the plan from the backend (e.g. after subscribing on the iPhone). */
 async function restore() {
   if (!getData().user.id) return alertDialog('Sign in first', 'Sign in with the phone number you used in the iPhone app, and your plan comes with you.');
+  if (WEB_PAYMENTS) loadPayPlans();
   const r = await loadCredit();
   if (!r.ok) return alertDialog('Couldn’t check your plan', r.message || 'Please try again.');
   const tier = r.data && (r.data as { entitlements?: { pro?: boolean; lite?: boolean } }).entitlements;
   if (tier?.pro || tier?.lite) toast(`Your ${tier.pro ? 'Pro' : 'Lite'} plan is active.`);
   else alertDialog('No subscription found', 'Subscribe in the iPhone app with this phone number, then tap Restore again.');
+}
+
+/** Renewal date of a web subscription, with the switch to stop auto-renew. */
+function WebRenewal() {
+  const sub = usePay((s) => s.subscription);
+  if (!sub?.expires_date) return null;
+  const date = new Date(sub.expires_date).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' });
+  return sub.is_auto_renew ? (
+    <div className="tiny muted" style={{ marginTop: 4 }}>
+      Renews {date}. <button className="link-btn" onClick={cancelWebSubscription}>Cancel auto-renew</button>
+    </div>
+  ) : <div className="tiny muted" style={{ marginTop: 4 }}>Auto-renew is off. Access until {date}.</div>;
 }
 
 export function BuyArea({ o }: { o: Offer }) {
@@ -123,17 +156,35 @@ export function BuyArea({ o }: { o: Offer }) {
             <div>
               <div style={{ fontWeight: 700 }}>You&apos;re all set</div>
               <div className="tiny muted"><Swap pro={pro}>{['Subscribed to Pro - every feature unlocked.', 'Subscribed to Lite - upgrade to Pro for the full lineup.']}</Swap></div>
+              {o.subscription?.is_active && o.subscription.tier === o.tier && <WebRenewal />}
             </div>
           </div>
           <button className="btn block" disabled style={{ background: 'var(--field)', color: 'var(--text-3)' }}>You&apos;re on <Swap pro={pro}>{['Pro', 'Lite']}</Swap></button>
         </div>
         <div className={cx('bs', !o.owned && 'on')} aria-hidden={o.owned} inert={o.owned}>
-          <button className="btn btn-primary block pulse fx-cta" onClick={o.purchase}>
-            <span>Get <Swap pro={pro}>{['Pro', 'Lite']}</Swap> in the iPhone app</span><Icon name="arrowUpRight" />
-          </button>
-          <p className="tiny faint center" style={{ margin: 0 }}>
-            Subscriptions are handled by Apple. Subscribe in the iPhone app, then use the same phone number here - your plan works on the web too.
-          </p>
+          {o.webMode ? (
+            <>
+              <button className="btn btn-primary block pulse fx-cta" onClick={o.purchase} disabled={o.busy}>
+                {o.busy ? <><Spinner white /> {usePay.getState().confirming ? 'Confirming payment…' : usePay.getState().loaded ? 'Opening checkout…' : 'Loading plans…'}</>
+                  : o.signedIn ? <span>Subscribe to <Swap pro={pro}>{['Pro', 'Lite']}</Swap></span>
+                  : <span>Continue with <Swap pro={pro}>{['Pro', 'Lite']}</Swap></span>}
+                {!o.busy && <Icon name="arrowR" />}
+              </button>
+              <p className="tiny faint center" style={{ margin: 0 }}>
+                {o.signedIn ? 'Secure payment by Razorpay. Renews automatically; cancel anytime in Settings → Subscription.'
+                  : 'Sign in with your phone number next, then pay securely with Razorpay. Cancel anytime.'}
+              </p>
+            </>
+          ) : (
+            <>
+              <button className="btn btn-primary block pulse fx-cta" onClick={o.purchase}>
+                <span>Get <Swap pro={pro}>{['Pro', 'Lite']}</Swap> in the iPhone app</span><Icon name="arrowUpRight" />
+              </button>
+              <p className="tiny faint center" style={{ margin: 0 }}>
+                Subscriptions are handled by Apple. Subscribe in the iPhone app, then use the same phone number here - your plan works on the web too.
+              </p>
+            </>
+          )}
         </div>
       </div>
       <div className="foot-chips">
@@ -147,7 +198,7 @@ export function BuyArea({ o }: { o: Offer }) {
 
 /** Settings → Subscription: the same offer, shown inside the settings detail panel. */
 export function SubscriptionView() {
-  const o = useOffer(() => toast('Subscribe in the iPhone app, then tap Restore here.'));
+  const o = useOffer((_t, web) => { if (!web) toast('Subscribe in the iPhone app, then tap Restore here.'); });
   const pro = o.tier === 'pro';
   return (
     <>
@@ -171,7 +222,7 @@ export function SubscriptionView() {
                 <FeatureList pro={pro} />
               </div>
               <div className="trust3">
-                <div className="card"><Icon name="shieldCheck" /><span>Apple-secure</span></div>
+                <div className="card"><Icon name="shieldCheck" /><span>{WEB_PAYMENTS ? 'Secure checkout' : 'Apple-secure'}</span></div>
                 <div className="card"><Icon name="xCircle" /><span>Cancel anytime</span></div>
                 <div className="card"><Icon name="heartBolt" /><span>1M+ users</span></div>
               </div>
@@ -185,7 +236,7 @@ export function SubscriptionView() {
 
 /** Mid-session paywall: opens straight on the offer screen, with a close X. */
 export function PaywallModal() {
-  const o = useOffer(() => { closePaywall(); toast('Subscribe in the iPhone app, then tap Restore in Settings → Subscription.'); });
+  const o = useOffer((_t, web) => { closePaywall(); if (!web) toast('Subscribe in the iPhone app, then tap Restore in Settings → Subscription.'); });
   const pro = o.tier === 'pro';
   return (
     <div className="paywall-modal">
@@ -213,7 +264,7 @@ export function PaywallModal() {
               <FeatureList pro={pro} />
             </div>
             <div className="trust3">
-              <div className="card"><Icon name="shieldCheck" /><span>Apple-secure</span></div>
+              <div className="card"><Icon name="shieldCheck" /><span>{WEB_PAYMENTS ? 'Secure checkout' : 'Apple-secure'}</span></div>
               <div className="card"><Icon name="xCircle" /><span>Cancel anytime</span></div>
               <div className="card"><Icon name="heartBolt" /><span>1M+ users</span></div>
             </div>

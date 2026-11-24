@@ -13,6 +13,7 @@ import { closeSheet, openSheet, toast } from '../ui';
 import { Empty, SheetHead, Spinner, TopBar } from '../components/ui';
 import { tint } from './parts';
 import { site } from '../site';
+import { buyWebPlan, loadPayPlans, money, usePay, WEB_PAYMENTS } from '../payments';
 
 const PACKS = [
   { coins: 100, price: '$4.99', badge: 'Starter' },
@@ -81,17 +82,28 @@ function RatesSheet() {
 
 function AddCoinsSheet() {
   const coins = useData().coins;
+  const pay = usePay();
+  useEffect(() => { if (WEB_PAYMENTS && !usePay.getState().loaded) loadPayPlans(); }, []);
+  // Web checkout packs from the backend when web payments are on; otherwise the App Store packs.
+  const web = WEB_PAYMENTS && pay.available ? pay.plans.filter((x) => x.tier === 'coins' && x.is_available) : [];
+  const packs = web.length
+    ? web.map((w, i) => ({ coins: w.coins ?? 0, price: money(w), badge: PACKS[i]?.badge ?? '', save: PACKS[i]?.save, slug: w.slug }))
+    : PACKS.map((k) => ({ ...k, slug: '' }));
   const [sel, setSel] = useState(1);
-  const busy = false;
-  const p = PACKS[sel];
+  const busy = !!pay.busy || pay.confirming;
+  const p = packs[Math.min(sel, packs.length - 1)];
   const benefits: [string, string][] = [
     ['Call & text any US number', 'Spend coins on voice calls and SMS to any number in the US.'],
     ['App-to-app calls are free', `Talk to other ${APP_NAME} users anytime — no coins used.`],
     ['Top-up is instant', 'Your balance updates the moment your purchase confirms.'],
     ['No subscription', 'A one-time top-up — add more only when you want to.'],
   ];
-  // Coins are bought through Apple in the iPhone app; the balance here updates from the backend.
-  const buy = () => {
+  const buy = async () => {
+    if (p.slug) {
+      if (await buyWebPlan(p.slug)) closeSheet();
+      return;
+    }
+    // Without web payments, coins are bought through Apple in the iPhone app.
     window.open(APP_STORE_URL, '_blank', 'noopener');
     closeSheet();
     toast('Buy coins in the iPhone app. Your balance updates here automatically.');
@@ -118,7 +130,7 @@ function AddCoinsSheet() {
           </div>
         </div>
         <div className="card-h"><Icon name="card" /> CHOOSE A PACK</div>
-        {PACKS.map((k, i) => (
+        {packs.map((k, i) => (
           <button key={k.coins} className={cx('pack', i === sel && 'on')} onClick={() => setSel(i)}>
             <span className="pk-ic"><Icon name="dollarPlain" /></span>
             <span style={{ flex: 1, textAlign: 'left' }}><b>{k.coins} coins</b> <span className="pk-badge">{k.badge}</span><small>≈ {k.coins} min US calls</small></span>
@@ -141,9 +153,13 @@ function AddCoinsSheet() {
           <button className="chip soft" style={{ marginTop: 8 }} onClick={() => openSheet(<RatesSheet />)}><Icon name="infoCircle" /> See per-minute charges</button>
         </div>
         <button className="btn btn-primary block" disabled={busy} onClick={buy}>
-          {busy ? <><Spinner white /> Processing…</> : <>Buy {p.coins} coins in the iPhone app <Icon name="arrowUpRight" /></>}
+          {busy ? <><Spinner white /> {pay.confirming ? 'Confirming payment…' : 'Opening checkout…'}</>
+            : p.slug ? <>Buy {p.coins} coins · {p.price}</>
+            : <>Buy {p.coins} coins in the iPhone app <Icon name="arrowUpRight" /></>}
         </button>
-        <p className="tiny faint center" style={{ margin: 0 }}>Coins are sold through Apple in the iPhone app, and work here too.</p>
+        <p className="tiny faint center" style={{ margin: 0 }}>
+          {p.slug ? 'Secure one-time payment by Razorpay. Coins need an active Lite or Pro plan.' : 'Coins are sold through Apple in the iPhone app, and work here too.'}
+        </p>
         <div className="foot-chips">
           <a className="chip" href={site('/terms')} target="_blank" rel="noopener">Terms</a>
           <a className="chip" href={site('/privacy')} target="_blank" rel="noopener">Privacy Policy</a>

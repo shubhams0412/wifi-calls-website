@@ -1,1 +1,5 @@
 /* Extra styles for the settings area of the Next.js port (scoped under .wa-root). */
+
+/* Inline text button (e.g. "Cancel auto-renew" under the subscribed card). */
+.link-btn { background: none; border: 0; padding: 0; font: inherit; color: var(--primary); text-decoration: underline; text-underline-offset: 2px; cursor: pointer; }
+.link-btn:hover { opacity: .8; }
