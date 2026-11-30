@@ -69,6 +69,12 @@ export const alertDialog = (title: string, message?: string) => confirmDialog({ 
 export const promptDialog = (o: PromptOpts) =>
   new Promise<string | null>((resolve) => useDialog.setState({ dialog: { kind: 'prompt', resolve, ...o } }));
 
+/* ---- payment result popup (after Razorpay success / failure; rendered by <PayResult/> in Overlays) ---- */
+export interface PayResult { status: 'success' | 'failed' | 'pending'; title: string; message: string }
+export const usePayResult = create<{ result: PayResult | null }>()(() => ({ result: null }));
+export const showPayResult = (result: PayResult) => usePayResult.setState({ result });
+export const closePayResult = () => usePayResult.setState({ result: null });
+
 /* ---- covers ---- */
 export const openPaywall = () => useUI.setState({ paywallOpen: true });
 export const closePaywall = () => useUI.setState({ paywallOpen: false });

@@ -10,7 +10,8 @@ import { usePhoneCall } from '../phone';
 import { PaywallModal } from '../flows/Paywall';
 import { BuyNumberSheet } from '../messages/BuyNumber';
 import { cx } from '../format';
-import { closeBuyNumber, closeSheet, useDialog, useUI } from '../ui';
+import { closeBuyNumber, closePayResult, closeSheet, useDialog, usePayResult, useUI } from '../ui';
+import { Icon } from '../icons';
 
 function Toasts() {
   const toasts = useUI((s) => s.toasts);
@@ -76,6 +77,31 @@ function Dialog() {
   );
 }
 
+/** Razorpay outcome: success, failure, or still confirming. */
+function PayResultDialog() {
+  const r = usePayResult((s) => s.result);
+  if (!r) return null;
+  const ok = r.status === 'success', failed = r.status === 'failed';
+  const color = ok ? 'var(--success, #16A34A)' : failed ? 'var(--danger, #DC2626)' : '#F59E0B';
+  return (
+    <div className="overlay" onMouseDown={(e) => { if (e.target === e.currentTarget) closePayResult(); }}
+      onKeyDown={(e) => { if (e.key === 'Escape') closePayResult(); }}>
+      <div className="sheet dialog-wrap dialog-sheet" role="alertdialog" aria-modal="true">
+        <div className="dialog" style={{ display: 'flex', flexDirection: 'column', alignItems: 'center' }}>
+          <span style={{ color, fontSize: 56, lineHeight: 1, margin: '4px 0 10px' }}>
+            <Icon name={ok ? 'seal' : failed ? 'xCircle' : 'clock'} />
+          </span>
+          <h3>{r.title}</h3>
+          <p>{r.message}</p>
+          <div className="acts" style={{ width: '100%' }}>
+            <button className="btn btn-primary" onClick={closePayResult} autoFocus>{ok ? 'Continue' : failed ? 'Try again' : 'OK'}</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 function BuyNumberCover() {
   const open = useUI((s) => s.buyNumberOpen);
   if (!open) return null;
@@ -98,6 +124,7 @@ export default function Overlays() {
       {call && <CallScreen />}
       {appCall && <AppCallScreen />}
       <Dialog />
+      <PayResultDialog />
       <Toasts />
     </>
   );

@@ -8,7 +8,7 @@ import { create } from 'zustand';
 import { wc } from './api';
 import { getData } from './store';
 import { loadCredit } from './sync';
-import { alertDialog, confirmDialog, promptDialog, toast } from './ui';
+import { alertDialog, confirmDialog, promptDialog, showPayResult, toast } from './ui';
 
 export type WebTier = 'lite' | 'pro' | 'coins';
 export interface WebPlan {
@@ -27,11 +27,19 @@ interface PayState { loaded: boolean; available: boolean; plans: WebPlan[]; subs
 
 export const usePay = create<PayState>()(() => ({ loaded: false, available: false, plans: [], subscription: null, busy: null, confirming: false }));
 
-/** Rollout switch: web checkout is offered only when NEXT_PUBLIC_WEB_PAYMENTS=1 (otherwise the App Store). */
-export const WEB_PAYMENTS = process.env.NEXT_PUBLIC_WEB_PAYMENTS === '1';
+/** Web checkout (Razorpay) is on by default; set NEXT_PUBLIC_WEB_PAYMENTS=0 to send buyers to the App Store instead. */
+export const WEB_PAYMENTS = process.env.NEXT_PUBLIC_WEB_PAYMENTS !== '0';
+
+/** Popup shown when Razorpay reports a failure (in the page or via the hosted page's return URL). */
+export const showPayFailed = (reason?: string) => showPayResult({
+  status: 'failed', title: 'Payment failed',
+  message: (reason ? reason.replace(/\.?$/, '. ') : '') + 'If any amount was debited, it will be refunded automatically. Please try again or use another payment method.',
+});
 
 const PENDING_TOKEN = 'wc-pay-token'; // a checkout that left the page (hosted Razorpay link)
 const PENDING_PLAN = 'wc-pay-plan';   // a plan chosen before sign-in (first-launch flow)
+const RETURN_TO = 'wc-pay-return';    // the screen a hosted checkout started from
+const PAY_RESULT = 'wc-pay-result';   // set by /app/success or /app/failure, read by resumePendingPayment
 const POLL_MS = 3000;
 const POLL_FOR_MS = 120_000;
 
@@ -71,7 +79,7 @@ export async function buyWebPlan(slug: string): Promise<boolean> {
     const outcome = await openCheckout(checkout);
     if (outcome === 'left') return false; // went to Razorpay's hosted page; resumed when it returns
     if (outcome === 'dismissed') { toast('Payment cancelled.'); return false; }
-    if (outcome !== 'paid') { await alertDialog('Payment didn’t go through', outcome || 'Your card wasn’t charged. Please try again or use another payment method.'); return false; }
+    if (outcome !== 'paid') { showPayFailed(outcome); return false; }
     return await confirmPayment(checkout.token, checkout.type);
   } finally {
     usePay.setState({ busy: null });
@@ -144,6 +152,7 @@ async function openCheckout(c: Checkout): Promise<string> {
     }
   }
   store.set(PENDING_TOKEN, `${c.type}:${c.token}`);
+  store.set(RETURN_TO, window.location.pathname + window.location.search);
   window.location.assign(c.url);
   return 'left';
 }
@@ -156,6 +165,12 @@ function restoreScroll() {
 
 /* ---------- confirmation ---------- */
 
+function showPaySuccess(type: Checkout['type']) {
+  showPayResult(type === 'one_time'
+    ? { status: 'success', title: 'Payment successful', message: 'Your coins have been added to your balance.' }
+    : { status: 'success', title: 'Payment successful', message: 'Your subscription is active. Every feature in your plan is unlocked - enjoy!' });
+}
+
 /** Polls the backend until the webhook has landed. */
 async function confirmPayment(token: string, type: Checkout['type']): Promise<boolean> {
   usePay.setState({ confirming: true });
@@ -166,12 +181,12 @@ async function confirmPayment(token: string, type: Checkout['type']): Promise<bo
       const r = await wc<{ is_active?: boolean }>('payStatus', { token });
       if (r.ok && r.data?.is_active) {
         await Promise.all([loadCredit(), loadPayPlans()]);
-        toast(type === 'one_time' ? 'Coins added to your balance.' : 'You’re subscribed. Enjoy!');
+        showPaySuccess(type);
         return true;
       }
       await new Promise((res) => setTimeout(res, POLL_MS));
     }
-    await alertDialog('Still confirming your payment', 'Razorpay can take a few minutes to confirm. Your plan or coins will appear automatically. If they don’t within an hour, contact support; you won’t be charged twice.');
+    showPayResult({ status: 'pending', title: 'Still confirming your payment', message: 'Razorpay can take a few minutes to confirm. Your plan or coins will appear automatically. If they don’t within an hour, contact support; you won’t be charged twice.' });
     setTimeout(() => { loadCredit(); loadPayPlans(); }, 60_000);
     return false;
   } finally {
@@ -179,15 +194,34 @@ async function confirmPayment(token: string, type: Checkout['type']): Promise<bo
   }
 }
 
+/** Called by /app/success and /app/failure: remembers the result and returns the path to go back to. */
+export function markPayReturn(result: 'success' | 'failure'): string {
+  store.set(PAY_RESULT, result);
+  const back = store.get(RETURN_TO);
+  store.del(RETURN_TO);
+  return back && back.startsWith('/app') && !/^\/app\/(success|failure)/.test(back) ? back : '/app/dial';
+}
+
 /** On app start: finish a checkout that went to Razorpay's hosted page, or offer a plan chosen before sign-in. */
 export async function resumePendingPayment() {
+  // Razorpay's hosted page returns to /app/success or /app/failure (see PayReturn); older links used ?result=.
+  const url = new URL(window.location.href);
+  let result = store.get(PAY_RESULT);
+  store.del(PAY_RESULT);
+  if (url.searchParams.has('result')) {
+    result ??= url.searchParams.get('result');
+    url.searchParams.delete('result');
+    window.history.replaceState(null, '', url.pathname + url.search + url.hash);
+  }
   const pending = store.get(PENDING_TOKEN);
-  if (pending) {
+  if (pending || result) {
     store.del(PENDING_TOKEN);
-    const [type, token] = pending.split(':') as [Checkout['type'], string];
-    const cancelled = new URLSearchParams(window.location.search).get('result') === 'cancel';
-    if (cancelled) toast('Payment cancelled.');
-    else if (token) await confirmPayment(token, type);
+    const [type, token] = (pending ?? '').split(':') as [Checkout['type'], string];
+    if (result && result !== 'success') { showPayFailed(); return; }
+    if (token) { await confirmPayment(token, type); return; }
+    // Came back with result=success but this tab has no token (e.g. opened in a new tab): just refresh.
+    await Promise.all([loadCredit(), loadPayPlans()]);
+    showPaySuccess(type === 'one_time' ? 'one_time' : 'recurring');
     return;
   }
   const slug = store.get(PENDING_PLAN);
