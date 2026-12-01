@@ -10,6 +10,7 @@ import { Spinner } from '../components/ui';
 
 export default function PayReturn({ result }: { result: 'success' | 'failure' }) {
   const router = useRouter();
-  useEffect(() => { router.replace(markPayReturn(result)); }, [result, router]);
+  // The label isn't trusted either way: the backend status check decides what is shown.
+  useEffect(() => { void result; router.replace(markPayReturn()); }, [result, router]);
   return <div className="shell-boot"><Spinner /></div>;
 }

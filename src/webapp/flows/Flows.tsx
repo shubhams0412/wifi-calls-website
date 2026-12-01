@@ -8,7 +8,7 @@
 import { useRouter } from 'next/navigation';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Icon, IconName } from '../icons';
-import { APP_NAME, cx, digits, fmtPhone, fmtTyping, longDate } from '../format';
+import { APP_NAME, cx, digits, fmtPhone, fmtTyping } from '../format';
 import { wc } from '../api';
 import { confirmCode, sendCode } from '../firebase';
 import { applyProfile, loadCredit, loadProfile, startPolling, syncAll } from '../sync';
@@ -16,11 +16,10 @@ import { country, friends, getData, mutate, useData } from '../store';
 import { alertDialog, toast } from '../ui';
 import { Spinner } from '../components/ui';
 import { openCountryPicker } from '../components/pickers';
-import { BuyArea, FeatureList, PlanList, Swap, TierToggle, useOffer } from './Paywall';
 import { backward, forward, setFlow, useFlow, type PermState } from './flowState';
 import { Frame, StepHead } from './Frame';
 import {
-  ArtAccess, ArtCall, ArtChat, ArtCrown, ArtDone, ArtFeatures, ArtNumber, ArtProfile, ArtReminder, ArtSecure, ArtSms, ArtTimeline,
+  ArtAccess, ArtCall, ArtChat, ArtDone, ArtNumber, ArtProfile, ArtSecure, ArtSms,
 } from './Art';
 import { site } from '../site';
 
@@ -72,10 +71,11 @@ const PAGES: { eyebrow: string; title: string; sub: string; Art: () => ReactNode
   { eyebrow: 'Private by design', title: 'Keep in touch wherever you go, at no cost to you.', sub: 'End-to-end encrypted in-app chat, your number stays yours. We never sell your contacts.', Art: ArtSecure },
 ];
 
-/** completeOnboarding: subscribed → account, otherwise → plan. */
+/** completeOnboarding → sign in. Plans are offered only after sign-in, where the backend's real
+    prices are known (the in-app paywall); there is no sales page before it. */
 function completeOnboarding() {
   forward({ pay: 0, auth: 'phone' });
-  mutate((x) => { x.stage = x.tier !== 'none' ? 'auth' : 'paywall'; });
+  mutate((x) => { x.stage = 'auth'; });
 }
 
 /* Intro carousel: the slides auto-scroll (and loop); the single "Get started" button and the
@@ -127,100 +127,9 @@ function Onboarding() {
   );
 }
 
-/* ================= 2 · Choose plan ================= */
-const trialEnd = (days: number) => { const d = new Date(); d.setDate(d.getDate() + days); return longDate(d); };
-
-function Plan() {
-  const s = useFlow((x) => x.pay);
-  const next = () => forward({ pay: s + 1 });
-  const back = () => (s > 0 ? backward({ pay: s - 1 }) : (backward({ page: 3 }), mutate((x) => { x.stage = 'onboarding'; })));
-  if (s >= 3) return <PlanOffer onBack={back} />;
-
-  if (s === 0) {
-    const rows: [string, boolean][] = [
-      ['Get 2nd Phone number', true], ['Send SMS to anyone.', true], ['Make app-to-cellular calls and record calls easily.', true],
-      ['Anonymous calls', false], ['Call recordings', false], ['Enjoy voice calls and call forwarding', false],
-    ];
-    return (
-      <Frame stage={1} frac={1 / 4} stepKey="pay0" artKey="pay0" art={<ArtCrown />} onBack={back}
-        actions={<Cta label="Try free for 3 days" onClick={next} />}>
-        <StepHead eyebrow="Lite vs Pro" title="Calls & messages with a private number." sub="See what Pro gets you compared to free." />
-        <div className="card cmp">
-          <div className="cmp-row head"><span>Feature</span><span className="cmp-c">LITE</span><span className="cmp-c"><b className="pro-cap">PRO</b></span></div>
-          {rows.map(([label, lite]) => (
-            <div className="cmp-row" key={label}>
-              <span>{label}</span>
-              <span className="cmp-c">{lite ? <i className="ck lite"><Icon name="check" /></i> : <i className="ck no"><Icon name="minus" /></i>}</span>
-              <span className="cmp-c"><i className="ck pro"><Icon name="check" /></i></span>
-            </div>
-          ))}
-        </div>
-      </Frame>
-    );
-  }
-  if (s === 1) {
-    const steps: [IconName, string, string, boolean][] = [
-      ['download', 'Today', 'Install the app and get access to every feature.', true],
-      ['bell', 'In 2 days', 'We will send you a reminder that your free trial is about to end.', false],
-      ['card', 'In 3 days', "You'll be charged, unless you cancel anytime before.", false],
-    ];
-    return (
-      <Frame stage={1} frac={2 / 4} stepKey="pay1" artKey="pay1" art={<ArtTimeline />} onBack={back}
-        actions={<><Cta label="Continue" onClick={next} />
-          <p className="fx-legal"><a href={site('/terms')} target="_blank" rel="noopener">Terms &amp; Conditions</a> · <a href={site('/privacy')} target="_blank" rel="noopener">Privacy Policy</a></p></>}>
-        <StepHead eyebrow="Free trial" title="How your free trial works" sub="No surprises. Cancel anytime before the trial ends." />
-        <div className="card pad timeline">
-          {steps.map(([icon, title, sub, on], i) => (
-            <div key={title} className={cx('tl', on && 'on', i === steps.length - 1 && 'last')}>
-              <div className="tl-dot"><Icon name={icon} /></div>
-              <div><div className="tl-t">{title}</div><div className="tl-s">{sub}</div></div>
-            </div>
-          ))}
-        </div>
-      </Frame>
-    );
-  }
-  return (
-    <Frame stage={1} frac={3 / 4} stepKey="pay2" artKey="pay2" art={<ArtReminder />} onBack={back}
-      actions={<Cta label="Start my free trial" onClick={next} />}>
-      <StepHead eyebrow="No surprises" title="We'll remind you before your trial ends." sub="The day before your trial ends, we'll send a reminder so you can decide." />
-      <div className="card pad remind">
-        <div className="row-lite">
-          <span className="grad-circle"><Icon name="calendar" /></span>
-          <div><div className="tiny muted">Trial ends</div><div style={{ fontWeight: 600, fontSize: 17 }}>{trialEnd(3)}</div></div>
-        </div>
-        <div className="row-lite">
-          <span className="grad-circle soft"><Icon name="bell" /></span>
-          <div><div className="tiny muted">Reminder</div><div style={{ fontWeight: 600, fontSize: 17 }}>{trialEnd(2)}</div></div>
-        </div>
-      </div>
-    </Frame>
-  );
-}
-
-function PlanOffer({ onBack }: { onBack: () => void }) {
-  const o = useOffer(() => { forward({ auth: 'phone' }); mutate((x) => { x.stage = 'auth'; }); });
-  const pro = o.tier === 'pro';
-  return (
-    <Frame stage={1} frac={1} stepKey="pay3" artKey="pay3" art={<ArtFeatures />} onBack={onBack} actions={<BuyArea o={o} />}>
-      <StepHead eyebrow={<><Icon name="sparkles" /> {APP_NAME} <Swap pro={pro}>{['Pro', 'Lite']}</Swap></>}
-        title={<Swap pro={pro}>{['Unlock everything with Pro', 'Start with the essentials']}</Swap>}
-        sub={<Swap pro={pro}>{['Every feature, unlimited — calls, broadcasts, voicemail, recording and more.', 'The essentials to stay connected. Upgrade to Pro anytime.']}</Swap>} />
-      <TierToggle o={o} />
-      <PlanList o={o} />
-      <details className="fx-included">
-        <summary><Icon name="checklist" /> What&apos;s included <Icon name="chevD" /></summary>
-        <FeatureList pro={pro} />
-      </details>
-    </Frame>
-  );
-}
-
 /* ================= 3 · Your account ================= */
 function backFromAccount() {
-  const tier = getData().tier;
-  if (tier !== 'none') { backward({ pay: 3 }); mutate((x) => { x.stage = 'paywall'; }); }
-  else { backward({ page: 3 }); mutate((x) => { x.stage = 'onboarding'; }); }
+  backward({ page: 3 }); mutate((x) => { x.stage = 'onboarding'; });
 }
 
 function PhoneStep() {
@@ -242,7 +151,7 @@ function PhoneStep() {
   };
 
   return (
-    <Frame stage={2} frac={1 / 3} stepKey="phone" artKey="sms" art={<ArtSms />} onBack={backFromAccount}
+    <Frame stage={1} frac={1 / 3} stepKey="phone" artKey="sms" art={<ArtSms />} onBack={backFromAccount}
       actions={<><Cta label="Send verification code" onClick={send} disabled={!ok} busy={busy ? 'Sending code…' : undefined} /><Legal /></>}>
       <StepHead eyebrow="Sign in or create an account" title="What's your phone number?" sub="We'll text you a 6-digit code to verify it's you. Already use the iPhone app? Use the same number." />
       <div id="fx-recaptcha" />
@@ -307,7 +216,7 @@ function OtpStep() {
   };
 
   return (
-    <Frame stage={2} frac={2 / 3} stepKey="otp" artKey="sms" art={<ArtSms />} onBack={() => backward({ auth: 'phone', otp: '' })}
+    <Frame stage={1} frac={2 / 3} stepKey="otp" artKey="sms" art={<ArtSms />} onBack={() => backward({ auth: 'phone', otp: '' })}
       actions={<Cta label="Verify" trail="check" onClick={() => verify()} disabled={otp.length !== 6} busy={busy ? 'Verifying…' : undefined} />}>
       <StepHead eyebrow="Verify your number" title="Enter the code we sent" sub={<>Sent to <b>{c.dial} {fmtTyping(phone)}</b> · <button className="link-btn" onClick={() => backward({ auth: 'phone', otp: '' })}>Change</button></>} />
       <label className={cx('otp fx-otp', busy && 'busy')} htmlFor="otpIn">
@@ -354,7 +263,7 @@ function DetailsStep() {
   const onEnter = (e: React.KeyboardEvent) => { if (e.key === 'Enter' && valid && !busy) finish(); };
 
   return (
-    <Frame stage={2} frac={1} stepKey="details" artKey="profile" art={<ArtProfile />}
+    <Frame stage={1} frac={1} stepKey="details" artKey="profile" art={<ArtProfile />}
       actions={<Cta label="Continue" onClick={finish} disabled={!valid} busy={busy ? 'Saving…' : undefined} />}>
       <StepHead eyebrow="Create your profile" title="What should we call you?" sub={`Your name and username are how friends recognise you and reach you on ${APP_NAME}.`} />
       <div className="fx-row2">
@@ -412,7 +321,7 @@ function AccessStep() {
   ];
   const allSet = rows.every(([k]) => perm[k] === 'granted');
   return (
-    <Frame stage={3} frac={1 / 3} stepKey="access" artKey="access" art={<ArtAccess />}
+    <Frame stage={2} frac={1 / 3} stepKey="access" artKey="access" art={<ArtAccess />}
       topRight={<SkipBtn label="Skip" onClick={next} />}
       actions={<Cta label={allSet ? 'Continue' : 'Continue'} onClick={next} />}>
       <StepHead eyebrow="Almost there" title="Set up your experience" sub="Allow these so calls and alerts work the way you'd expect. You can change them anytime." />
@@ -464,7 +373,7 @@ function NumberStep() {
     forward({ setup: 'done' });
   };
   return (
-    <Frame stage={3} frac={2 / 3} stepKey="number" artKey={'num' + (sel || '')}
+    <Frame stage={2} frac={2 / 3} stepKey="number" artKey={'num' + (sel || '')}
       art={<ArtNumber phone={sel ? fmtPhone(sel) : undefined} label={sel ? 'YOUR NEW NUMBER' : 'PICK A NUMBER'} />}
       onBack={() => backward({ setup: 'access' })} topRight={<SkipBtn label="Later" onClick={() => forward({ setup: 'done' })} />}
       actions={<Cta label={sel ? `Claim ${fmtPhone(sel)}` : 'Choose a number'} onClick={claim} disabled={!sel} busy={busy ? 'Claiming…' : undefined} />}>
@@ -502,7 +411,7 @@ function DoneStep() {
     ['users', 'Friends on the app', `${friends(d).length} of your contacts`],
   ];
   return (
-    <Frame stage={3} frac={1} stepKey="done" artKey="done" art={<ArtDone />} mobileArt
+    <Frame stage={2} frac={1} stepKey="done" artKey="done" art={<ArtDone />} mobileArt
       actions={<Cta label="Open my dashboard" onClick={finish} />}>
       <StepHead eyebrow="Account ready" title={`You're all set${d.user.first ? `, ${d.user.first}` : ''}!`} sub="Everything is ready. Call, text and chat — free between app users." />
       <div className="fx-summary">
@@ -529,7 +438,8 @@ export default function Flows() {
     case 'splash': return <Splash />;
     case 'onboarding': return <Onboarding />;
     case 'rating': // not shown before sign-up on the web
-    case 'paywall': return <Plan />;
+    // 'paywall' may still be saved from an earlier visit: it now goes straight to sign-in.
+    case 'paywall':
     case 'auth': return <Account />;
     case 'perms': return <Setup />;
     default: return null;

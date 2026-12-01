@@ -35,11 +35,12 @@ const ACTIONS: Record<string, Spec> = {
   // wallet & usage
   credit: { path: 'wsqr_getCredit', method: 'GET' },
   pricing: { path: 'wsqr_getCreditPricing', method: 'GET' },
-  // Web purchases (Razorpay through the payment middleware; see backend docs/web-payments.md)
-  payPlans: { path: 'wsqr_webPaymentPlans' },
-  payStart: { path: 'wsqr_webStartPayment', fields: ['plan', 'email'] },
-  payStatus: { path: 'wsqr_webPaymentStatus', fields: ['token'] },
-  payCancel: { path: 'wsqr_webCancelSubscription' },
+  // Web purchases (Razorpay; backend docs/razorpay-web-payments.md). paymentId is the backend's local UUID.
+  payPlans: { path: 'wsqr_paymentPlans', method: 'GET' },
+  payCheckout: { path: 'wsqr_generatePaymentLink', fields: ['plan', 'idempotencyKey'] },
+  payStatus: { path: 'wsqr_paymentStatus', method: 'GET', fields: ['paymentId'] },
+  payManage: { path: 'wsqr_manageSubscription', fields: ['paymentId'] },
+  payCancel: { path: 'wsqr_cancelSubscription', fields: ['paymentId', 'subscriptionId'] },
   usage: { path: 'wsqr_getUsage', fields: ['date'] },
   recordings: { path: 'wsqr_getRecordings' },
   // SMS

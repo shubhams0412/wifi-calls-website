@@ -86,7 +86,8 @@ export interface CallOptions {
  */
 export async function call<T = unknown>(path: string, opts: CallOptions): Promise<ApiResult<T>> {
   const method = opts.method ?? 'POST';
-  const headers: Record<string, string> = {};
+  // AES: 1 asks for the encrypted transport explicitly (the payment APIs document it; others accept it).
+  const headers: Record<string, string> = { AES: '1' };
   if (opts.auth === 'bootstrap') headers[env('WC_APP_HEADER_NAME')] = env('WC_APP_HEADER_VALUE');
   // The backend decrypts authToken like the body (ApiEncryptionListener), so it's sent encrypted, as on iOS.
   else if (opts.auth !== 'none') headers.authToken = encrypt(authToken(opts.auth.authKey));

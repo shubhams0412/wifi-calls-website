@@ -8,12 +8,12 @@ import { Icon } from '../icons';
 import { cx } from '../format';
 import { useFlow } from './flowState';
 
-export const JOURNEY = ['Discover', 'Choose plan', 'Your account', 'Get set up'] as const;
+export const JOURNEY = ['Discover', 'Your account', 'Get set up'] as const;
 
 function Progress({ stage, frac }: { stage: number; frac: number }) {
   return (
-    <div className="fx-progress" role="progressbar" aria-valuemin={0} aria-valuemax={4} aria-valuenow={stage + frac}
-      aria-label={`Step ${stage + 1} of 4: ${JOURNEY[stage]}`}>
+    <div className="fx-progress" role="progressbar" aria-valuemin={0} aria-valuemax={JOURNEY.length} aria-valuenow={stage + frac}
+      aria-label={`Step ${stage + 1} of ${JOURNEY.length}: ${JOURNEY[stage]}`}>
       {JOURNEY.map((label, i) => (
         <div className="pseg" key={label}>
           <span className="track"><span className="fill" style={{ width: `${i < stage ? 100 : i === stage ? Math.max(8, frac * 100) : 0}%` }} /></span>

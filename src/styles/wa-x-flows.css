@@ -21,7 +21,7 @@
 .wa-root .fx-logo .app-icon { width: 30px; height: 30px; box-shadow: 0 6px 16px rgba(0,0,0,.35); }
 .wa-root .fx-art { position: relative; flex: 1; display: grid; place-items: center; animation: artIn .6s var(--ease-out) both; }
 @keyframes artIn { from { opacity: 0; transform: translateY(14px) scale(.97); } }
-.wa-root .fx-journey { position: relative; list-style: none; margin: 0 0 22px; padding: 0; display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; }
+.wa-root .fx-journey { position: relative; list-style: none; margin: 0 0 22px; padding: 0; display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
 .wa-root .fx-journey li { display: flex; align-items: center; gap: 8px; font-size: 12.5px; font-weight: 600; color: rgba(255,255,255,.5); transition: color .3s; }
 .wa-root .fx-journey .jdot { width: 22px; height: 22px; border-radius: 50%; border: 1.5px solid rgba(255,255,255,.3); display: grid; place-items: center; font-size: 11px; flex: none; transition: all .3s; }
 .wa-root .fx-journey li.on { color: #fff; }
@@ -43,7 +43,7 @@
 .wa-root .fx-skip { font-size: 14px; font-weight: 600; color: var(--text-2); padding: 8px 14px; border-radius: 999px; }
 .wa-root .fx-skip:hover { background: var(--field); color: var(--text); }
 
-.wa-root .fx-progress { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; max-width: 520px; width: 100%; justify-self: center; }
+.wa-root .fx-progress { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; max-width: 520px; width: 100%; justify-self: center; }
 .wa-root .fx-progress .pseg { display: flex; flex-direction: column; gap: 7px; min-width: 0; }
 .wa-root .fx-progress .track { height: 4px; border-radius: 999px; background: color-mix(in srgb, var(--primary) 14%, transparent); overflow: hidden; }
 .wa-root .fx-progress .fill { display: block; height: 100%; border-radius: inherit; background: var(--brand-grad-h); transition: width .6s var(--ease-out); }

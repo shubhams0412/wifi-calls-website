@@ -12,6 +12,8 @@ import { BuyNumberSheet } from '../messages/BuyNumber';
 import { cx } from '../format';
 import { closeBuyNumber, closePayResult, closeSheet, useDialog, usePayResult, useUI } from '../ui';
 import { Icon } from '../icons';
+import { checkPayment, closePendingPanel, money, usePay, webPlan } from '../payments';
+import { Spinner } from './ui';
 
 function Toasts() {
   const toasts = useUI((s) => s.toasts);
@@ -102,6 +104,63 @@ function PayResultDialog() {
   );
 }
 
+const POLL_EVERY_MS = 10_000, POLL_FOR_MS = 5 * 60_000;
+
+/** An unresolved purchase: link to the hosted checkout (new tab), status checks, payment reference.
+    Polls every 10 s for 5 minutes while open and visible, and on focus; then manual checks only. */
+function PayPendingDialog() {
+  const open = usePay((s) => s.showPending);
+  const attempt = usePay((s) => s.attempt);
+  const view = usePay((s) => s.view);
+  const url = usePay((s) => s.checkoutUrl);
+  const checking = usePay((s) => s.checking);
+  const checkedAt = usePay((s) => s.checkedAt);
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    if (!open) return;
+    const since = Date.now();
+    const visible = () => document.visibilityState === 'visible';
+    const poll = setInterval(() => { if (visible() && Date.now() - since < POLL_FOR_MS) void checkPayment(); }, POLL_EVERY_MS);
+    const clock = setInterval(() => setNow(Date.now()), 1000);
+    const onBack = () => { if (visible()) void checkPayment(); };
+    window.addEventListener('focus', onBack);
+    document.addEventListener('visibilitychange', onBack);
+    return () => { clearInterval(poll); clearInterval(clock); window.removeEventListener('focus', onBack); document.removeEventListener('visibilitychange', onBack); };
+  }, [open]);
+  if (!open || !attempt?.paymentId) return null;
+  const plan = webPlan(attempt.plan);
+  const review = !view || view.reviewRequired || view.status === 'UNKNOWN';
+  const wait = Math.max(0, Math.ceil((checkedAt + POLL_EVERY_MS - now) / 1000));
+  const message = review
+    ? 'Confirmation is taking longer than usual. We keep checking, and you won’t be charged twice for this purchase.'
+    : url
+      ? 'Complete the payment in the Razorpay tab. Keep this page open: it updates as soon as Razorpay confirms the payment.'
+      : 'Waiting for Razorpay to confirm your payment. If you closed the checkout without paying, nothing was charged.';
+  return (
+    <div className="overlay" onMouseDown={(e) => { if (e.target === e.currentTarget) closePendingPanel(); }}
+      onKeyDown={(e) => { if (e.key === 'Escape') closePendingPanel(); }}>
+      <div className="sheet dialog-wrap dialog-sheet" role="dialog" aria-modal="true">
+        <div className="dialog" style={{ display: 'flex', flexDirection: 'column', alignItems: 'center' }}>
+          <span style={{ color: '#F59E0B', fontSize: 52, lineHeight: 1, margin: '4px 0 10px' }}><Icon name="clock" /></span>
+          <h3>{review ? 'Confirming your payment' : 'Payment pending'}</h3>
+          {plan && <div className="tiny muted" style={{ marginTop: 2 }}>{plan.title} · {money(plan)}</div>}
+          <p>{message}</p>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 10, width: '100%' }}>
+            {url && (
+              <a className="btn btn-primary block" href={url} target="_blank" rel="noopener noreferrer">Open checkout <Icon name="arrowUpRight" /></a>
+            )}
+            <button className={url ? 'btn btn-outline block' : 'btn btn-primary block'} disabled={checking || wait > 0} onClick={() => void checkPayment({ force: true })}>
+              {checking ? <><Spinner /> Checking…</> : wait > 0 ? `Check payment status (${wait}s)` : 'Check payment status'}
+            </button>
+            <button className="btn btn-outline block" onClick={closePendingPanel}>Close</button>
+          </div>
+          <div className="tiny faint" style={{ marginTop: 12 }}>Payment reference: <span className="mono">{attempt.paymentId}</span></div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 function BuyNumberCover() {
   const open = useUI((s) => s.buyNumberOpen);
   if (!open) return null;
@@ -124,6 +183,7 @@ export default function Overlays() {
       {call && <CallScreen />}
       {appCall && <AppCallScreen />}
       <Dialog />
+      <PayPendingDialog />
       <PayResultDialog />
       <Toasts />
     </>

@@ -85,12 +85,12 @@ function AddCoinsSheet() {
   const pay = usePay();
   useEffect(() => { if (WEB_PAYMENTS && !usePay.getState().loaded) loadPayPlans(); }, []);
   // Web checkout packs from the backend when web payments are on; otherwise the App Store packs.
-  const web = WEB_PAYMENTS && pay.available ? pay.plans.filter((x) => x.tier === 'coins' && x.is_available) : [];
+  const web = WEB_PAYMENTS && pay.available ? pay.plans.filter((x) => x.paymentType === 'ONE_TIME') : [];
   const packs = web.length
-    ? web.map((w, i) => ({ coins: w.coins ?? 0, price: money(w), badge: PACKS[i]?.badge ?? '', save: PACKS[i]?.save, slug: w.slug }))
+    ? web.map((w, i) => ({ coins: w.credits, price: money(w), badge: PACKS[i]?.badge ?? '', save: PACKS[i]?.save, slug: w.plan }))
     : PACKS.map((k) => ({ ...k, slug: '' }));
   const [sel, setSel] = useState(1);
-  const busy = !!pay.busy || pay.confirming;
+  const busy = pay.busy;
   const p = packs[Math.min(sel, packs.length - 1)];
   const benefits: [string, string][] = [
     ['Call & text any US number', 'Spend coins on voice calls and SMS to any number in the US.'],
@@ -153,7 +153,7 @@ function AddCoinsSheet() {
           <button className="chip soft" style={{ marginTop: 8 }} onClick={() => openSheet(<RatesSheet />)}><Icon name="infoCircle" /> See per-minute charges</button>
         </div>
         <button className="btn btn-primary block" disabled={busy} onClick={buy}>
-          {busy ? <><Spinner white /> {pay.confirming ? 'Confirming payment…' : 'Opening checkout…'}</>
+          {busy ? <><Spinner white /> Opening checkout…</>
             : p.slug ? <>Buy {p.coins} coins · {p.price}</>
             : <>Buy {p.coins} coins in the iPhone app <Icon name="arrowUpRight" /></>}
         </button>
