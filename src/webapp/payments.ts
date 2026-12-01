@@ -175,7 +175,8 @@ export async function buyWebPlan(key: string): Promise<boolean> {
     if ([409, 422, 503].includes(r.code) && !/reconcil/i.test(r.message)) clearAttempt();
     await alertDialog(
       r.code === 409 ? 'You already have a plan or payment' : r.code === 503 || r.code === 422 ? 'Plan unavailable' : 'Couldn’t start the payment',
-      r.message || 'Please try again.',
+      // Timeout / no answer: the same attempt is retried, so it can't create a second payment.
+      r.code === 504 || r.code === 0 ? 'Checkout didn’t respond in time. Please try again in a moment; you won’t be charged twice.' : r.message || 'Please try again.',
     );
     return false;
   } finally {

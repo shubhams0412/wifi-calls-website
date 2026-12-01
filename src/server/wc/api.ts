@@ -77,6 +77,9 @@ export interface CallOptions {
   files?: Record<string, Blob>;
   auth: Auth;
   device: Device;
+  /** How long to wait for the backend (default 20 s). Payment calls wait longer: the backend
+      itself waits up to 15 s on each of several payment-gateway steps. */
+  timeoutMs?: number;
 }
 
 /**
@@ -117,10 +120,13 @@ export async function call<T = unknown>(path: string, opts: CallOptions): Promis
 
   let response: Response;
   try {
-    response = await fetch(`${base()}/api/v1/${path}${query ? '?' + query : ''}`, { method, headers, body, cache: 'no-store', signal: AbortSignal.timeout(20_000) });
+    response = await fetch(`${base()}/api/v1/${path}${query ? '?' + query : ''}`, { method, headers, body, cache: 'no-store', signal: AbortSignal.timeout(opts.timeoutMs ?? 20_000) });
   } catch (error) {
     console.error(`[wc] ${path} unreachable`, error);
-    throw new ApiError('The service is not reachable right now. Please try again.', 503, 503);
+    // 504, not 503: the request may have reached the backend, so its outcome is unknown
+    // (a payment checkout must then be retried with the same idempotency key, never a new one).
+    const timedOut = error instanceof Error && (error.name === 'TimeoutError' || error.name === 'AbortError');
+    throw new ApiError(timedOut ? 'This is taking longer than usual. Please try again in a moment.' : 'The service is not reachable right now. Please try again.', 504, 504);
   }
 
   const text = await response.text();

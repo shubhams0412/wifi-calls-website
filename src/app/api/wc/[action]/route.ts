@@ -15,8 +15,10 @@ import { chatSession } from '@/server/wc/quickblox';
  */
 
 export const dynamic = 'force-dynamic';
+// Payment checkout can take ~45 s when the payment gateway is slow (see Spec.timeoutMs).
+export const maxDuration = 60;
 
-type Spec = { path: string | ((p: Record<string, string>) => string); method?: 'GET' | 'POST' | 'DELETE'; fields?: string[]; files?: string[] };
+type Spec = { path: string | ((p: Record<string, string>) => string); method?: 'GET' | 'POST' | 'DELETE'; fields?: string[]; files?: string[]; timeoutMs?: number };
 
 const ACTIONS: Record<string, Spec> = {
   // account
@@ -37,12 +39,13 @@ const ACTIONS: Record<string, Spec> = {
   pricing: { path: 'wsqr_getCreditPricing', method: 'GET' },
   // Web purchases (Razorpay; backend docs/razorpay-web-payments.md). paymentId is the backend's local UUID.
   payPlans: { path: 'wsqr_paymentPlans', method: 'GET' },
-  payCheckout: { path: 'wsqr_generatePaymentLink', fields: ['plan', 'idempotencyKey'] },
-  payStatus: { path: 'wsqr_paymentStatus', method: 'GET', fields: ['paymentId'] },
+  // The backend calls the payment gateway in three steps (up to 15 s each): wait for its answer.
+  payCheckout: { path: 'wsqr_generatePaymentLink', fields: ['plan', 'idempotencyKey'], timeoutMs: 55_000 },
+  payStatus: { path: 'wsqr_paymentStatus', method: 'GET', fields: ['paymentId'], timeoutMs: 55_000 },
   payManage: { path: 'wsqr_manageSubscription', fields: ['paymentId'] },
   // No paymentId: the account's current paid web subscription (any browser), 404 when none.
   payCurrentSub: { path: 'wsqr_manageSubscription', method: 'GET' },
-  payCancel: { path: 'wsqr_cancelSubscription', fields: ['paymentId', 'subscriptionId'] },
+  payCancel: { path: 'wsqr_cancelSubscription', fields: ['paymentId', 'subscriptionId'], timeoutMs: 55_000 },
   usage: { path: 'wsqr_getUsage', fields: ['date'] },
   recordings: { path: 'wsqr_getRecordings' },
   // SMS
@@ -132,7 +135,7 @@ async function handle(request: Request, action: string) {
     const allowed = Object.fromEntries(Object.entries(params).filter(([k]) => spec.fields?.includes(k)));
     const path = typeof spec.path === 'function' ? spec.path(allowed) : spec.path;
     if (typeof spec.path === 'function') delete allowed.id;
-    return reply(await call(path, { method: spec.method ?? 'POST', params: allowed, files, auth: { authKey: key }, device: await device() }));
+    return reply(await call(path, { method: spec.method ?? 'POST', params: allowed, files, auth: { authKey: key }, device: await device(), timeoutMs: spec.timeoutMs }));
   } catch (error) {
     if (error instanceof ApiError) return json({ ok: false, code: error.code, data: null, message: error.message }, 502);
     console.error('[wc] proxy error', error);
