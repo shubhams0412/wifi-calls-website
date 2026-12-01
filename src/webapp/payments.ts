@@ -146,8 +146,10 @@ export async function buyWebPlan(key: string): Promise<boolean> {
 
   let a = readAttempt();
   if (a?.paymentId) {
-    // An earlier purchase is unresolved: check it rather than start another.
-    await checkPayment({ force: true });
+    // An earlier purchase in this browser: settle it first. Paid → its success popup and no second
+    // checkout. Expired → dropped quietly, then a new checkout. Still open → its panel.
+    const v = await checkPayment({ force: true, quiet: true });
+    if (v && v.status === 'SUCCEEDED' && v.fulfillmentStatus === 'FULFILLED') return true;
     a = readAttempt();
     if (a?.paymentId) { openPendingPanel(); return true; }
   }
@@ -273,7 +275,7 @@ export const openPendingPanel = () => { if (readAttempt()?.paymentId) usePay.set
 export const closePendingPanel = () => usePay.setState({ showPending: false });
 
 /** Asks the backend for the attempt's status, at most once every 10 seconds. */
-export async function checkPayment({ force = false }: { force?: boolean } = {}): Promise<PayView | null> {
+export async function checkPayment({ force = false, quiet = false }: { force?: boolean; quiet?: boolean } = {}): Promise<PayView | null> {
   const a = readAttempt();
   if (!a?.paymentId) return null;
   const s = usePay.getState();
@@ -281,7 +283,7 @@ export async function checkPayment({ force = false }: { force?: boolean } = {}):
   usePay.setState({ checking: true });
   try {
     const r = await wc<PayView>('payStatus', { paymentId: a.paymentId }, undefined, 'GET');
-    if (r.ok && r.data) { await apply(r.data, a); return r.data; }
+    if (r.ok && r.data) { await apply(r.data, a, quiet); return r.data; }
     // Not this account's payment (or gone): never fall back to another purchase.
     if (r.code === 404 || r.code === 422) clearAttempt();
     return null;
@@ -290,7 +292,9 @@ export async function checkPayment({ force = false }: { force?: boolean } = {}):
   }
 }
 
-async function apply(v: PayView, a: Attempt) {
+/** quiet: an expired attempt is dropped without the "Payment not completed" popup (used right
+    before starting a new checkout). */
+async function apply(v: PayView, a: Attempt, quiet = false) {
   if (v.status === 'SUCCEEDED' && v.fulfillmentStatus === 'FULFILLED') {
     clearAttempt();
     if (v.paymentType === 'RECURRING') { store.set(subKey(), v.paymentId, true); rememberSub(v.paymentId); }
@@ -302,7 +306,7 @@ async function apply(v: PayView, a: Attempt) {
   }
   if (v.status === 'EXPIRED' || v.fulfillmentStatus === 'EXPIRED') {
     clearAttempt();
-    showPayResult({ status: 'failed', title: 'Payment not completed', message: 'This checkout expired before a payment was made. If any amount was debited, it will be refunded automatically.' });
+    if (!quiet) showPayResult({ status: 'failed', title: 'Payment not completed', message: 'This checkout expired before a payment was made. If any amount was debited, it will be refunded automatically.' });
     return;
   }
   usePay.setState({ view: v, attempt: a });
