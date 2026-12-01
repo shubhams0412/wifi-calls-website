@@ -333,14 +333,28 @@ function stripReturnParams(): boolean {
 }
 
 /** On app start: follow up an unresolved purchase, or offer a plan chosen before sign-in. */
-export async function resumePendingPayment(navigate?: (path: string) => void) {
+/**
+ * Called as the app opens: when Razorpay's hosted page has just returned (its parameters are in
+ * the address) and the purchase started on another screen, returns that screen so the app can
+ * go straight there instead of showing the landing page first. The return is noted for
+ * resumePendingPayment(), which then checks the payment there.
+ */
+export function takeReturnPath(): string | null {
+  if (typeof window === 'undefined') return null;
+  const keys = [...new URLSearchParams(window.location.search).keys()];
+  if (!keys.some((k) => k.startsWith('razorpay_') || k === 'result')) return null;
+  const back = store.get(RETURN_TO);
+  store.del(RETURN_TO);
+  store.set(RETURNED, '1');
+  if (!back || !back.startsWith('/app') || /^\/app\/(success|failure)/.test(back) || back === window.location.pathname + window.location.search) return null;
+  return back;
+}
+
+export async function resumePendingPayment() {
   // Return parameters only mean "check now"; they're never proof or an id.
   const returned = stripReturnParams() || store.get(RETURNED) === '1';
   store.del(RETURNED);
-  // Razorpay's hosted page returns to /app: go back to the screen the purchase started from.
-  const back = store.get(RETURN_TO);
   store.del(RETURN_TO);
-  if (returned && navigate && back && back.startsWith('/app') && !/^\/app\/(success|failure)/.test(back) && back !== window.location.pathname + window.location.search) navigate(back);
   void loadSubscription();
 
   const a = readAttempt();
