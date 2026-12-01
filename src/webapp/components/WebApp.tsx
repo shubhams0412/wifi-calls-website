@@ -3,6 +3,7 @@
 /* Root of the web app: waits for saved data, then shows the pre-login flows
    (splash → onboarding → paywall → auth → permissions) or the main shell. */
 import { useEffect, useRef, type ReactNode } from 'react';
+import { useRouter } from 'next/navigation';
 import Flows from '../flows/Flows';
 import { hydrateApp, useApp } from '../store';
 import { signOutLocal, startPolling, syncAll } from '../sync';
@@ -36,11 +37,12 @@ export default function WebApp({ children }: { children: ReactNode }) {
 
   // Web payments: once on the main screens, finish a checkout that returned from Razorpay's hosted
   // page, or offer the plan picked before sign-in (first-launch flow).
+  const router = useRouter();
   const resumed = useRef(false);
   useEffect(() => {
     if (!hydrated || stage !== 'main' || resumed.current || !WEB_PAYMENTS) return;
     resumed.current = true;
-    loadPayPlans().then(() => resumePendingPayment());
+    loadPayPlans().then(() => resumePendingPayment((path) => router.replace(path)));
   }, [hydrated, stage]);
 
   return (

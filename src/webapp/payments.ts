@@ -333,10 +333,14 @@ function stripReturnParams(): boolean {
 }
 
 /** On app start: follow up an unresolved purchase, or offer a plan chosen before sign-in. */
-export async function resumePendingPayment() {
+export async function resumePendingPayment(navigate?: (path: string) => void) {
   // Return parameters only mean "check now"; they're never proof or an id.
   const returned = stripReturnParams() || store.get(RETURNED) === '1';
   store.del(RETURNED);
+  // Razorpay's hosted page returns to /app: go back to the screen the purchase started from.
+  const back = store.get(RETURN_TO);
+  store.del(RETURN_TO);
+  if (returned && navigate && back && back.startsWith('/app') && !/^\/app\/(success|failure)/.test(back) && back !== window.location.pathname + window.location.search) navigate(back);
   void loadSubscription();
 
   const a = readAttempt();
