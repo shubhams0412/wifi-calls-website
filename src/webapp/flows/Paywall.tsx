@@ -148,6 +148,7 @@ const planName = (key: string) => key.split('_').map((w) => w.charAt(0) + w.slic
 function ManageCard() {
   const tier = useData().tier;
   const sub = usePay((s) => s.sub);
+  const cancelling = usePay((s) => s.cancelling);
   const active = !!sub && !['cancelled', 'completed', 'expired'].includes(sub.subscriptionStatus ?? '') && sub.status !== 'EXPIRED';
   if (tier === 'none' && !active) return null;
   const until = fmtDate(sub?.periodEnd);
@@ -163,7 +164,9 @@ function ManageCard() {
             </div>
           </div>
           {sub.actions?.canCancel && !sub.cancelAtPeriodEnd && (
-            <button className="btn btn-outline" style={{ height: 40, padding: '0 16px' }} onClick={cancelWebSubscription}>Cancel auto-renew</button>
+            <button className="btn btn-outline" style={{ height: 40, padding: '0 16px' }} onClick={cancelWebSubscription} disabled={cancelling}>
+              {cancelling ? <><Spinner /> Cancelling…</> : 'Cancel auto-renew'}
+            </button>
           )}
         </div>
       ) : (

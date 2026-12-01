@@ -45,11 +45,12 @@ interface PayState {
   showPending: boolean;         // the pending-payment panel is open
   checking: boolean; checkedAt: number;
   sub: PayView | null;          // this browser's web subscription (Manage details)
+  cancelling: boolean;          // Cancel auto-renew in progress
 }
 
 export const usePay = create<PayState>()(() => ({
   loaded: false, available: false, plans: [], busy: false, attempt: null, view: null, checkoutUrl: null,
-  showPending: false, checking: false, checkedAt: 0, sub: null,
+  showPending: false, checking: false, checkedAt: 0, sub: null, cancelling: false,
 }));
 
 /** Web checkout (Razorpay) is on by default; NEXT_PUBLIC_WEB_PAYMENTS=0 sends buyers to the App Store instead. */
@@ -403,9 +404,15 @@ export async function cancelWebSubscription() {
     message: `You keep your plan until ${ends || 'the end of this period'}. After that it won’t renew and you won’t be charged again.`,
     ok: 'Cancel auto-renew', cancel: 'Keep it', danger: true,
   });
-  if (!ok) return;
-  const r = await wc<PayView>('payCancel', { paymentId: sub.paymentId, subscriptionId: sub.subscriptionId });
-  await loadSubscription();
+  if (!ok || usePay.getState().cancelling) return;
+  usePay.setState({ cancelling: true });
+  let r;
+  try {
+    r = await wc<PayView>('payCancel', { paymentId: sub.paymentId, subscriptionId: sub.subscriptionId });
+    await loadSubscription();
+  } finally {
+    usePay.setState({ cancelling: false });
+  }
   if (r.ok && (r.data?.cancelAtPeriodEnd || r.data?.alreadyCancelled)) {
     toast(`Auto-renew is off.${ends ? ` Access until ${ends}.` : ''}`);
     return;
