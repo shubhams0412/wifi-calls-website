@@ -9,7 +9,7 @@ import { APP_NAME, cx, digits, fmtPhone, initial } from '../format';
 import { Icon, IconName } from '../icons';
 import { openChatWith } from '../chat';
 import { loadFriends } from '../sync';
-import { contactById, ensureSmsWith, friends, inviteText, mutate, useData } from '../store';
+import { contactById, ensureSmsWith, friends, getData, inviteText, mutate, useData } from '../store';
 import { closeSheet, go, openBuyNumber, openSheet, placePhoneCall, shareText, startCall, toast } from '../ui';
 import { Avatar, Empty, Placeholder, Seg, SheetHead } from '../components/ui';
 import { SplitView } from '../components/Shell';
@@ -138,10 +138,14 @@ function NewContactSheet() {
     if (ph && ph.length < 7) { toast('Enter a valid phone number.'); return; }
     const c: Contact = { id: 'c' + uid(), name: name || fmtPhone(ph), phone: ph.length === 10 ? '+1' + ph : '+' + ph, friend: false };
     mutate((d) => { d.contacts.push(c); });
-    loadFriends(); // is this person on Wi-Fi Calls?
     closeSheet();
     toast('Contact saved');
     go('contacts/phonebook/' + c.id);
+    // Is this person on Wi-Fi Calls? Then open them under Friends (app calls and chat).
+    loadFriends().then(() => {
+      const saved = getData().contacts.find((x) => x.id === c.id) ?? getData().contacts.find((x) => x.phone === c.phone && x.friend);
+      if (saved?.friend) { toast(`${saved.name} is on ${APP_NAME}`); go('contacts/friends/' + saved.id); }
+    });
   };
   return (
     <>
@@ -232,9 +236,14 @@ export default function ContactsTab({ rest }: { rest: string[] }) {
     ) : <Empty icon="userQ" title="No matches" sub="Try a different name or number." />;
   }
 
-  const right = pb
-    ? <button className="icon-btn grad" onClick={() => openSheet(<NewContactSheet />)} title="New contact" aria-label="New contact"><Icon name="plus" /></button>
-    : fr.length ? <button className="icon-btn" onClick={() => openSheet(<FriendsExplainer count={fr.length} />)} title="About friends" aria-label="About friends"><Icon name="info" /></button> : null;
+  // New contact from both tabs: a saved number that's on the app shows up under Friends.
+  const addBtn = <button className="icon-btn grad" onClick={() => openSheet(<NewContactSheet />)} title="New contact" aria-label="New contact"><Icon name="plus" /></button>;
+  const right = pb || !fr.length ? addBtn : (
+    <span style={{ display: 'inline-flex', gap: 8 }}>
+      <button className="icon-btn" onClick={() => openSheet(<FriendsExplainer count={fr.length} />)} title="About friends" aria-label="About friends"><Icon name="info" /></button>
+      {addBtn}
+    </span>
+  );
 
   const list = (
     <>
