@@ -44,13 +44,14 @@ interface PayState {
   checkoutUrl: string | null;   // hosted checkout link of the attempt (memory only)
   showPending: boolean;         // the pending-payment panel is open
   checking: boolean; checkedAt: number;
-  sub: PayView | null;          // this browser's web subscription (Manage details)
-  cancelling: boolean;          // Cancel auto-renew in progress
+  sub: PayView | null;          // the latest current web subscription (Manage details)
+  subs: PayView[];              // every current paid web subscription (e.g. a Lite and a Pro)
+  cancelling: string | null;    // paymentId whose Cancel auto-renew is in progress
 }
 
 export const usePay = create<PayState>()(() => ({
   loaded: false, available: false, plans: [], busy: false, attempt: null, view: null, checkoutUrl: null,
-  showPending: false, checking: false, checkedAt: 0, sub: null, cancelling: false,
+  showPending: false, checking: false, checkedAt: 0, sub: null, subs: [], cancelling: null,
 }));
 
 /** Web checkout (Razorpay) is on by default; NEXT_PUBLIC_WEB_PAYMENTS=0 sends buyers to the App Store instead. */
@@ -386,12 +387,18 @@ export async function resumePendingPayment() {
 /** Loads Manage details of the paid web subscription bought in this browser (if any): checks the
     known recurring paymentIds, newest first, and keeps the first one the backend says was paid. */
 export async function loadSubscription() {
-  if (!uid()) { usePay.setState({ sub: null }); return; }
+  if (!uid()) { usePay.setState({ sub: null, subs: [] }); return; }
   // The backend knows the account's current paid web subscription, whichever browser bought it.
   const cur = await wc<PayView>('payCurrentSub', undefined, undefined, 'GET');
   console.info('[pay] current subscription', cur.ok ? `${cur.data?.paymentId} ${cur.data?.status}/${cur.data?.fulfillmentStatus} canCancel=${cur.data?.actions?.canCancel}` : `${cur.code} ${cur.message}`);
-  if (cur.ok && cur.data?.paymentId) { store.set(subKey(), cur.data.paymentId, true); rememberSub(cur.data.paymentId); usePay.setState({ sub: cur.data }); return; }
-  if (cur.code === 404 && /no active web subscription/i.test(cur.message)) { usePay.setState({ sub: null }); return; }
+  if (cur.ok && cur.data?.paymentId) {
+    const subs = (cur.data as PayView & { subscriptions?: PayView[] }).subscriptions ?? [cur.data];
+    store.set(subKey(), cur.data.paymentId, true);
+    subs.forEach((x) => rememberSub(x.paymentId));
+    usePay.setState({ sub: cur.data, subs });
+    return;
+  }
+  if (cur.code === 404 && /no active web subscription/i.test(cur.message)) { usePay.setState({ sub: null, subs: [] }); return; }
   // Older backend without that mode: fall back to the paymentIds saved in this browser.
   const saved = store.get(subKey());
   // Also the unresolved attempt: a subscription bought before its id was remembered.
@@ -405,31 +412,32 @@ export async function loadSubscription() {
     if (r.ok && r.data) {
       const paid = r.data.status === 'SUCCEEDED' || r.data.fulfillmentStatus === 'FULFILLED' || !!r.data.fulfilledAt;
       const over = ['cancelled', 'completed', 'expired'].includes(r.data.subscriptionStatus ?? '') && !r.data.cancelAtPeriodEnd;
-      if (paid && !over) { store.set(subKey(), id, true); usePay.setState({ sub: r.data }); return; }
+      if (paid && !over) { store.set(subKey(), id, true); usePay.setState({ sub: r.data, subs: [r.data] }); return; }
       if (r.data.status === 'EXPIRED' || over) forgetSub(id);
     } else if (r.code === 404 || r.code === 422) forgetSub(id);
   }
-  usePay.setState({ sub: null });
+  usePay.setState({ sub: null, subs: [] });
 }
 
 /** Stops auto-renewal of the web subscription; access continues until the paid period ends. */
-export async function cancelWebSubscription() {
-  const sub = usePay.getState().sub;
+export async function cancelWebSubscription(paymentId?: string) {
+  const { sub: latest, subs } = usePay.getState();
+  const sub = (paymentId && subs.find((x) => x.paymentId === paymentId)) || latest;
   if (!sub?.actions?.canCancel) return;
   const ends = fmtDate(sub.periodEnd);
   const ok = await confirmDialog({
-    title: 'Cancel auto-renew?',
+    title: `Cancel auto-renew for ${planName(sub.plan)}?`,
     message: `You keep your plan until ${ends || 'the end of this period'}. After that it won’t renew and you won’t be charged again.`,
     ok: 'Cancel auto-renew', cancel: 'Keep it', danger: true,
   });
   if (!ok || usePay.getState().cancelling) return;
-  usePay.setState({ cancelling: true });
+  usePay.setState({ cancelling: sub.paymentId });
   let r;
   try {
     r = await wc<PayView>('payCancel', { paymentId: sub.paymentId, subscriptionId: sub.subscriptionId });
     await loadSubscription();
   } finally {
-    usePay.setState({ cancelling: false });
+    usePay.setState({ cancelling: null });
   }
   if (r.ok && (r.data?.cancelAtPeriodEnd || r.data?.alreadyCancelled)) {
     toast(`Auto-renew is off.${ends ? ` Access until ${ends}.` : ''}`);
@@ -439,6 +447,9 @@ export async function cancelWebSubscription() {
   await alertDialog(r.code === 502 ? 'Cancellation pending' : 'Couldn’t cancel',
     r.code === 502 ? 'We couldn’t confirm the cancellation yet. It will be checked again automatically; please look back in a few minutes.' : r.message || 'Please try again.');
 }
+
+/** PRO_MONTHLY → Pro · Monthly */
+export const planName = (key: string) => key.split('_').map((w) => w.charAt(0) + w.slice(1).toLowerCase()).join(' · ');
 
 export const fmtDate = (d: string | null | undefined) => {
   if (!d) return '';

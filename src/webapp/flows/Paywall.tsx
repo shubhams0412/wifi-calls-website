@@ -9,7 +9,7 @@ import { APP_NAME, cx } from '../format';
 import { getData, useData } from '../store';
 import { loadCredit } from '../sync';
 import { alertDialog, closePaywall, toast } from '../ui';
-import { buyWebPlan, cancelWebSubscription, fmtDate, loadPayPlans, loadSubscription, openPendingPanel, planKey, priceLabel, usePay, WEB_PAYMENTS } from '../payments';
+import { buyWebPlan, cancelWebSubscription, fmtDate, planName, loadPayPlans, loadSubscription, openPendingPanel, planKey, priceLabel, usePay, WEB_PAYMENTS } from '../payments';
 import { Spinner } from '../components/ui';
 
 /** Subscriptions are sold by Apple only (the backend checks App Store receipts). */
@@ -140,36 +140,38 @@ async function restore() {
   else alertDialog('No subscription found', 'Subscribe in the iPhone app with this phone number, then tap Restore again.');
 }
 
-const planName = (key: string) => key.split('_').map((w) => w.charAt(0) + w.slice(1).toLowerCase()).join(' · '); // PRO_MONTHLY → Pro · Monthly
 
 /** Settings → Subscription → Manage: the active plan, its paid period, and Cancel auto-renew
     (only when the backend's Manage says canCancel). Details come from wsqr_manageSubscription,
     which needs the purchase's paymentId: known for web subscriptions bought in this browser. */
 function ManageCard() {
   const tier = useData().tier;
-  const sub = usePay((s) => s.sub);
+  const subs = usePay((s) => s.subs);
   const cancelling = usePay((s) => s.cancelling);
-  const active = !!sub && !['cancelled', 'completed', 'expired'].includes(sub.subscriptionStatus ?? '') && sub.status !== 'EXPIRED';
-  if (tier === 'none' && !active) return null;
-  const until = fmtDate(sub?.periodEnd);
+  // The backend sends only subscriptions whose paid period is still running (cancelled ones too, until it ends).
+  const active = subs.filter((x) => x.status !== 'EXPIRED');
+  if (tier === 'none' && !active.length) return null;
   return (
     <div className="card pad manage-card">
-      <div className="feat-h"><Icon name="seal" /> Manage subscription</div>
-      {active && sub ? (
-        <div className="manage-row">
-          <div style={{ flex: 1, minWidth: 0 }}>
-            <div style={{ fontWeight: 700 }}>{planName(sub.plan)} <span className="chip soft" style={{ fontSize: 11, padding: '2px 8px', marginLeft: 6 }}>Web</span></div>
-            <div className="tiny muted">
-              {sub.cancelAtPeriodEnd ? `Auto-renew is off${until ? ` · access until ${until}` : ''}` : until ? `Paid through ${until} · renews automatically` : 'Active · renews automatically'}
+      <div className="feat-h"><Icon name="seal" /> Manage subscription{active.length > 1 ? 's' : ''}</div>
+      {active.length ? active.map((sub) => {
+        const until = fmtDate(sub.periodEnd);
+        return (
+          <div className="manage-row" key={sub.paymentId}>
+            <div style={{ flex: 1, minWidth: 0 }}>
+              <div style={{ fontWeight: 700 }}>{planName(sub.plan)} <span className="chip soft" style={{ fontSize: 11, padding: '2px 8px', marginLeft: 6 }}>Web</span></div>
+              <div className="tiny muted">
+                {sub.cancelAtPeriodEnd ? `Auto-renew is off${until ? ` · access until ${until}` : ''}` : until ? `Paid through ${until} · renews automatically` : 'Active · renews automatically'}
+              </div>
             </div>
+            {sub.actions?.canCancel && !sub.cancelAtPeriodEnd && (
+              <button className="btn btn-outline" style={{ height: 40, padding: '0 16px' }} onClick={() => cancelWebSubscription(sub.paymentId)} disabled={!!cancelling}>
+                {cancelling === sub.paymentId ? <><Spinner /> Cancelling…</> : 'Cancel auto-renew'}
+              </button>
+            )}
           </div>
-          {sub.actions?.canCancel && !sub.cancelAtPeriodEnd && (
-            <button className="btn btn-outline" style={{ height: 40, padding: '0 16px' }} onClick={cancelWebSubscription} disabled={cancelling}>
-              {cancelling ? <><Spinner /> Cancelling…</> : 'Cancel auto-renew'}
-            </button>
-          )}
-        </div>
-      ) : (
+        );
+      }) : (
         <div className="manage-row">
           <div style={{ flex: 1, minWidth: 0 }}>
             <div style={{ fontWeight: 700 }}>{tier === 'pro' ? 'Pro' : 'Lite'} plan active</div>
