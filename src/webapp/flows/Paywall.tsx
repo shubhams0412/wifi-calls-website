@@ -82,7 +82,12 @@ export function useOffer(onBought: (tier: TierView, web: boolean) => void) {
     onBought(tier, false);
   };
   const busy = pay.busy || loading || (webMode && signedIn && !web);
-  return { tier, setTier: (t: TierView) => { setTier(t); setPlan('weekly'); }, plan, setPlan, purchase, owned: d.tier === tier, current: d.tier,
+  // A plan counts as owned when it's the current tier or a current web subscription exists for it;
+  // Lite is also covered by Pro (same features, and the backend refuses Lite on top of Pro).
+  const hasWeb = (t: TierView) => pay.subs.some((x) => x.plan.toLowerCase().startsWith(t + '_'));
+  const has = (t: TierView) => d.tier === t || hasWeb(t);
+  const includedInPro = tier === 'lite' && !has('lite') && has('pro');
+  return { tier, setTier: (t: TierView) => { setTier(t); setPlan('weekly'); }, plan, setPlan, purchase, owned: has(tier) || includedInPro, includedInPro, has, current: d.tier,
     webMode, signedIn, busy, loading, plans: webMode && webPlans?.length ? webPlans : PLANS[tier],
     priceOf: (period: string) => pay.plans.find((p) => p.plan === planKey(tier, period)) ?? null,
     sub: pay.sub, pending: !!pay.attempt?.paymentId };
@@ -90,7 +95,7 @@ export function useOffer(onBought: (tier: TierView, web: boolean) => void) {
 type Offer = ReturnType<typeof useOffer>;
 
 export function TierToggle({ o }: { o: Offer }) {
-  const cur = (t: TierView) => (o.current === t ? ' • Current' : '');
+  const cur = (t: TierView) => (o.has(t) ? ' • Current' : '');
   return (
     <div className="tier-toggle" data-tier={o.tier}>
       <span className="thumb" />
@@ -195,10 +200,10 @@ export function BuyArea({ o }: { o: Offer }) {
             <span style={{ color: 'var(--success)', fontSize: 26 }}><Icon name="seal" /></span>
             <div>
               <div style={{ fontWeight: 700 }}>You&apos;re all set</div>
-              <div className="tiny muted"><Swap pro={pro}>{['Subscribed to Pro - every feature unlocked.', 'Subscribed to Lite - upgrade to Pro for the full lineup.']}</Swap></div>
+              <div className="tiny muted"><Swap pro={pro}>{['Subscribed to Pro - every feature unlocked.', o.includedInPro ? 'Included in your Pro plan - every Lite feature is unlocked.' : 'Subscribed to Lite - upgrade to Pro for the full lineup.']}</Swap></div>
             </div>
           </div>
-          <button className="btn block" disabled style={{ background: 'var(--field)', color: 'var(--text-3)' }}>You&apos;re on <Swap pro={pro}>{['Pro', 'Lite']}</Swap></button>
+          <button className="btn block" disabled style={{ background: 'var(--field)', color: 'var(--text-3)' }}>{o.includedInPro ? <>Included in Pro</> : <>You&apos;re on <Swap pro={pro}>{['Pro', 'Lite']}</Swap></>}</button>
         </div>
         <div className={cx('bs', !o.owned && 'on')} aria-hidden={o.owned} inert={o.owned}>
           {o.webMode ? (
