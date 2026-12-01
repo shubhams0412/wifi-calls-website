@@ -56,7 +56,7 @@ function Dialog() {
     else dialog.resolve(ok ? value.trim() : null);
   };
   return (
-    <div className="overlay" onMouseDown={(e) => { if (e.target === e.currentTarget) done(false); }}
+    <div className="overlay over" onMouseDown={(e) => { if (e.target === e.currentTarget) done(false); }}
       onKeyDown={(e) => { if (e.key === 'Escape') done(false); }}>
       <div className="sheet dialog-wrap dialog-sheet" role="alertdialog" aria-modal="true">
         <div className="dialog" style={{ display: 'flex', flexDirection: 'column' }}>
@@ -86,7 +86,7 @@ function PayResultDialog() {
   const ok = r.status === 'success', failed = r.status === 'failed';
   const color = ok ? 'var(--success, #16A34A)' : failed ? 'var(--danger, #DC2626)' : '#F59E0B';
   return (
-    <div className="overlay" onMouseDown={(e) => { if (e.target === e.currentTarget) closePayResult(); }}
+    <div className="overlay over" onMouseDown={(e) => { if (e.target === e.currentTarget) closePayResult(); }}
       onKeyDown={(e) => { if (e.key === 'Escape') closePayResult(); }}>
       <div className="sheet dialog-wrap dialog-sheet" role="alertdialog" aria-modal="true">
         <div className="dialog" style={{ display: 'flex', flexDirection: 'column', alignItems: 'center' }}>
@@ -137,7 +137,7 @@ function PayPendingDialog() {
       ? 'Complete the payment in the Razorpay tab. Keep this page open: it updates as soon as Razorpay confirms the payment.'
       : 'Waiting for Razorpay to confirm your payment. If you closed the checkout without paying, nothing was charged.';
   return (
-    <div className="overlay" onMouseDown={(e) => { if (e.target === e.currentTarget) closePendingPanel(); }}
+    <div className="overlay over" onMouseDown={(e) => { if (e.target === e.currentTarget) closePendingPanel(); }}
       onKeyDown={(e) => { if (e.key === 'Escape') closePendingPanel(); }}>
       <div className="sheet dialog-wrap dialog-sheet" role="dialog" aria-modal="true">
         <div className="dialog" style={{ display: 'flex', flexDirection: 'column', alignItems: 'center' }}>

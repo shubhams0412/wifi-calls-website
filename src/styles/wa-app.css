@@ -261,6 +261,8 @@
 .wa-root .toast { background: var(--dark); color: #fff; padding: 12px 18px; border-radius: 999px; font-size: 14px; font-weight: 600; box-shadow: var(--shadow-lg); animation: toastIn .25s ease; max-width: 90vw; }
 @keyframes toastIn { from { opacity: 0; transform: translateY(10px); } }
 .wa-root .overlay { position: fixed; inset: 0; background: rgba(0,0,0,0.35); z-index: 60; display: grid; place-items: center; animation: fade .2s ease; padding: 20px; }
+/* Dialogs (alerts, payment pending / result) must sit above the paywall (70) and call screen (80). */
+.wa-root .overlay.over { z-index: 85; }
 @keyframes fade { from { opacity: 0; } }
 .wa-root .sheet {
   background: var(--card); border-radius: var(--r-sheet); width: min(480px, 100%); max-height: min(720px, 90vh);

@@ -334,9 +334,14 @@ export async function resumePendingPayment() {
 export async function loadSubscription() {
   if (!uid()) { usePay.setState({ sub: null }); return; }
   const saved = store.get(subKey());
-  const ids = [...new Set([...(saved ? [saved] : []), ...knownSubs()])];
+  // Also the unresolved attempt: a subscription bought before its id was remembered.
+  const a = readAttempt();
+  const pending = a?.type === 'RECURRING' && a.paymentId ? [a.paymentId] : [];
+  const ids = [...new Set([...(saved ? [saved] : []), ...knownSubs(), ...pending])];
+  if (!ids.length) console.info('[pay] manage: no web subscription paymentId saved in this browser');
   for (const id of ids) {
     const r = await wc<PayView>('payManage', { paymentId: id });
+    console.info('[pay] manage', id, r.ok ? `${r.data?.status}/${r.data?.fulfillmentStatus} sub=${r.data?.subscriptionStatus} canCancel=${r.data?.actions?.canCancel}` : `${r.code} ${r.message}`);
     if (r.ok && r.data) {
       const paid = r.data.status === 'SUCCEEDED' || r.data.fulfillmentStatus === 'FULFILLED' || !!r.data.fulfilledAt;
       const over = ['cancelled', 'completed', 'expired'].includes(r.data.subscriptionStatus ?? '') && !r.data.cancelAtPeriodEnd;
