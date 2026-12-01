@@ -170,7 +170,7 @@ function ManageCard() {
         <div className="manage-row">
           <div style={{ flex: 1, minWidth: 0 }}>
             <div style={{ fontWeight: 700 }}>{tier === 'pro' ? 'Pro' : 'Lite'} plan active</div>
-            <div className="tiny muted">Bought in the iPhone app or another browser. Manage or cancel it where you subscribed (iPhone: Settings → your name → Subscriptions).</div>
+            <div className="tiny muted">Bought in the iPhone app. Manage or cancel it on your iPhone: Settings → your name → Subscriptions.</div>
           </div>
         </div>
       )}

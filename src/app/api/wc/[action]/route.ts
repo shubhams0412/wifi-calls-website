@@ -40,6 +40,8 @@ const ACTIONS: Record<string, Spec> = {
   payCheckout: { path: 'wsqr_generatePaymentLink', fields: ['plan', 'idempotencyKey'] },
   payStatus: { path: 'wsqr_paymentStatus', method: 'GET', fields: ['paymentId'] },
   payManage: { path: 'wsqr_manageSubscription', fields: ['paymentId'] },
+  // No paymentId: the account's current paid web subscription (any browser), 404 when none.
+  payCurrentSub: { path: 'wsqr_manageSubscription', method: 'GET' },
   payCancel: { path: 'wsqr_cancelSubscription', fields: ['paymentId', 'subscriptionId'] },
   usage: { path: 'wsqr_getUsage', fields: ['date'] },
   recordings: { path: 'wsqr_getRecordings' },

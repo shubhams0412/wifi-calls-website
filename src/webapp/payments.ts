@@ -31,7 +31,7 @@ export interface PayView {
 }
 type Checkout =
   | { type: 'redirect'; url: string }
-  | { type: 'razorpay_popup'; options: { key: string; subscription_id?: string | null; order_id?: string | null } };
+  | { type: 'razorpay_popup'; options: { key: string; subscription_id?: string | null; order_id?: string | null }; url?: string };
 
 /** One intended purchase. `paymentId` is the backend's local UUID (never a Razorpay id). */
 export interface Attempt { key: string; plan: string; type: PaymentType; paymentId?: string; at: number }
@@ -144,21 +144,12 @@ export async function buyWebPlan(key: string): Promise<boolean> {
   const plan = webPlan(key);
   if (!plan) { await alertDialog('Plan unavailable', 'This plan can’t be bought on the web right now. Please pick another one.'); return false; }
 
-  // Subscriptions open Razorpay in a new tab. Browsers only allow that during the click itself
-  // (not after waiting for the backend), so open a blank tab now and send it to checkout later.
-  const tab = plan.paymentType === 'RECURRING' ? openBlankTab() : null;
-  const closeTab = () => { try { tab?.close(); } catch { /* already closed */ } };
-
   let a = readAttempt();
   if (a?.paymentId) {
     // An earlier purchase is unresolved: check it rather than start another.
     await checkPayment({ force: true });
     a = readAttempt();
-    if (a?.paymentId) {
-      const url = usePay.getState().checkoutUrl;
-      if (url && tab && a.plan === key) { sendTab(tab, url); watchPayment(); return true; }
-      closeTab(); openPendingPanel(); return true;
-    }
+    if (a?.paymentId) { openPendingPanel(); return true; }
   }
   // Same plan as an attempt that never got an answer: reuse its key, so it can't be bought twice.
   if (!a || a.plan !== key) { a = { key: newKey(), plan: key, type: plan.paymentType, at: Date.now() }; saveAttempt(a); }
@@ -172,10 +163,9 @@ export async function buyWebPlan(key: string): Promise<boolean> {
       if (a.type === 'RECURRING') rememberSub(a.paymentId!);
       const c = r.data.checkout;
       usePay.setState({ view: r.data, checkoutUrl: c.type === 'redirect' ? c.url : null });
-      await openCheckout(c, a, tab);
+      await openCheckout(c, a);
       return true;
     }
-    closeTab();
     // 502 "outcome unknown" names the local payment id: keep it and follow its status.
     const ref = r.message.match(UUID)?.[0];
     if (ref) { saveAttempt({ ...a, paymentId: ref.toLowerCase() }); if (a.type === 'RECURRING') rememberSub(ref.toLowerCase()); usePay.setState({ view: null }); openPendingPanel(); return true; }
@@ -191,23 +181,20 @@ export async function buyWebPlan(key: string): Promise<boolean> {
   }
 }
 
-async function openCheckout(c: Checkout, a: Attempt, tab: Window | null) {
+async function openCheckout(c: Checkout, a: Attempt) {
   if (c.type === 'redirect') {
     if (a.type === 'ONE_TIME') {
-      try { tab?.close(); } catch { /* none */ }
       // Payment Links come back to /app on their own; the saved attempt picks up from there.
       store.set(RETURN_TO, window.location.pathname + window.location.search);
       window.location.assign(c.url);
       return;
     }
-    // Hosted subscription links don't redirect back: Razorpay opens in the tab made during the
-    // click, and this tab checks the status in the background (success popup when confirmed).
-    if (tab) { sendTab(tab, c.url); watchPayment(); return; }
-    // The browser refused a new tab: go to checkout in this tab; the attempt resumes on return.
+    // Only when the backend has no public Razorpay key: the hosted subscription page opens in
+    // this tab and doesn't come back by itself; the saved attempt is checked when the user returns.
+    store.set(RETURN_TO, window.location.pathname + window.location.search);
     window.location.assign(c.url);
     return;
   }
-  try { tab?.close(); } catch { /* none */ }
   try {
     const Razorpay = await loadRazorpay();
     await new Promise<void>((resolve) => {
@@ -226,6 +213,8 @@ async function openCheckout(c: Checkout, a: Attempt, tab: Window | null) {
       rzp.open();
     });
   } catch {
+    // checkout.js blocked (ad blocker / offline): use the hosted link when the backend sent one.
+    if (c.url) { store.set(RETURN_TO, window.location.pathname + window.location.search); window.location.assign(c.url); return; }
     openPendingPanel();
     await alertDialog('Couldn’t open checkout', 'Razorpay didn’t load. Check your connection or ad blocker, then try again.');
   }
@@ -250,21 +239,6 @@ function loadRazorpay(): Promise<RazorpayCtor> {
 function restoreScroll() {
   document.body.style.overflow = '';
   document.documentElement.style.overflow = '';
-}
-
-/** A blank tab opened during the click, so it isn't blocked as a popup. */
-function openBlankTab(): Window | null {
-  try {
-    const w = window.open('', '_blank');
-    if (!w) return null;
-    w.document.title = 'Opening Razorpay…';
-    w.document.body.innerHTML = '<p style="font:16px system-ui;padding:40px;color:#555">Opening secure checkout…</p>';
-    return w;
-  } catch { return null; }
-}
-function sendTab(tab: Window, url: string) {
-  try { tab.opener = null; tab.location.href = url; tab.focus(); } catch { window.location.assign(url); return; }
-  toast('Complete the payment in the Razorpay tab. We’ll confirm it here.');
 }
 
 /* ---------- background status checks (no panel) ---------- */
@@ -389,6 +363,12 @@ export async function resumePendingPayment() {
     known recurring paymentIds, newest first, and keeps the first one the backend says was paid. */
 export async function loadSubscription() {
   if (!uid()) { usePay.setState({ sub: null }); return; }
+  // The backend knows the account's current paid web subscription, whichever browser bought it.
+  const cur = await wc<PayView>('payCurrentSub', undefined, undefined, 'GET');
+  console.info('[pay] current subscription', cur.ok ? `${cur.data?.paymentId} ${cur.data?.status}/${cur.data?.fulfillmentStatus} canCancel=${cur.data?.actions?.canCancel}` : `${cur.code} ${cur.message}`);
+  if (cur.ok && cur.data?.paymentId) { store.set(subKey(), cur.data.paymentId, true); rememberSub(cur.data.paymentId); usePay.setState({ sub: cur.data }); return; }
+  if (cur.code === 404 && /no active web subscription/i.test(cur.message)) { usePay.setState({ sub: null }); return; }
+  // Older backend without that mode: fall back to the paymentIds saved in this browser.
   const saved = store.get(subKey());
   // Also the unresolved attempt: a subscription bought before its id was remembered.
   const a = readAttempt();
