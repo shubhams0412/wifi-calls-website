@@ -119,13 +119,12 @@ export function ArtFeatures() {
 export function ArtSms() {
   const code = useFlow((s) => s.country);
   const phone = useFlow((s) => s.phone);
-  const auth = useFlow((s) => s.auth);
   const c = country(code);
   return (
     <div className="art art-sms">
       <div className="glass notif">
         <span className="ni sms"><Icon name="message" /></span>
-        <div><div className="nt"><b>Messages</b><span>now</span></div><div className="nb">Your Wi-Fi Calling code is <b>{auth === 'otp' ? '482913' : '••••••'}</b></div></div>
+        <div><div className="nt"><b>Messages</b><span>now</span></div><div className="nb">Your Wi-Fi Calling code is <b>XXXXXX</b></div></div>
       </div>
       <div className="glass to-card"><Icon name="phone" /> {phone ? `${c.dial} ${fmtTyping(phone)}` : 'Your phone number'}</div>
     </div>
