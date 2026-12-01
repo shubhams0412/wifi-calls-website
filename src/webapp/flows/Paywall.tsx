@@ -140,16 +140,40 @@ async function restore() {
   else alertDialog('No subscription found', 'Subscribe in the iPhone app with this phone number, then tap Restore again.');
 }
 
-/** Paid period of a web subscription bought in this browser, with the switch to stop auto-renew
-    (shown only when the backend says it can be cancelled). */
-function WebRenewal() {
+const planName = (key: string) => key.split('_').map((w) => w.charAt(0) + w.slice(1).toLowerCase()).join(' · '); // PRO_MONTHLY → Pro · Monthly
+
+/** Settings → Subscription → Manage: the active plan, its paid period, and Cancel auto-renew
+    (only when the backend's Manage says canCancel). Details come from wsqr_manageSubscription,
+    which needs the purchase's paymentId: known for web subscriptions bought in this browser. */
+function ManageCard() {
+  const tier = useData().tier;
   const sub = usePay((s) => s.sub);
-  const date = fmtDate(sub?.periodEnd);
-  if (!sub || !date) return null;
-  if (sub.cancelAtPeriodEnd) return <div className="tiny muted" style={{ marginTop: 4 }}>Auto-renew is off. Access until {date}.</div>;
+  const active = !!sub && !['cancelled', 'completed', 'expired'].includes(sub.subscriptionStatus ?? '') && sub.status !== 'EXPIRED';
+  if (tier === 'none' && !active) return null;
+  const until = fmtDate(sub?.periodEnd);
   return (
-    <div className="tiny muted" style={{ marginTop: 4 }}>
-      Paid through {date}.{sub.actions?.canCancel && <> <button className="link-btn" onClick={cancelWebSubscription}>Cancel auto-renew</button></>}
+    <div className="card pad manage-card">
+      <div className="feat-h"><Icon name="seal" /> Manage subscription</div>
+      {active && sub ? (
+        <div className="manage-row">
+          <div style={{ flex: 1, minWidth: 0 }}>
+            <div style={{ fontWeight: 700 }}>{planName(sub.plan)} <span className="chip soft" style={{ fontSize: 11, padding: '2px 8px', marginLeft: 6 }}>Web</span></div>
+            <div className="tiny muted">
+              {sub.cancelAtPeriodEnd ? `Auto-renew is off${until ? ` · access until ${until}` : ''}` : until ? `Paid through ${until} · renews automatically` : 'Active · renews automatically'}
+            </div>
+          </div>
+          {sub.actions?.canCancel && !sub.cancelAtPeriodEnd && (
+            <button className="btn btn-outline" style={{ height: 40, padding: '0 16px' }} onClick={cancelWebSubscription}>Cancel auto-renew</button>
+          )}
+        </div>
+      ) : (
+        <div className="manage-row">
+          <div style={{ flex: 1, minWidth: 0 }}>
+            <div style={{ fontWeight: 700 }}>{tier === 'pro' ? 'Pro' : 'Lite'} plan active</div>
+            <div className="tiny muted">Bought in the iPhone app or another browser. Manage or cancel it where you subscribed (iPhone: Settings → your name → Subscriptions).</div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
@@ -167,7 +191,6 @@ export function BuyArea({ o }: { o: Offer }) {
             <div>
               <div style={{ fontWeight: 700 }}>You&apos;re all set</div>
               <div className="tiny muted"><Swap pro={pro}>{['Subscribed to Pro - every feature unlocked.', 'Subscribed to Lite - upgrade to Pro for the full lineup.']}</Swap></div>
-              {o.sub?.plan?.toLowerCase().startsWith(o.tier + '_') && <WebRenewal />}
             </div>
           </div>
           <button className="btn block" disabled style={{ background: 'var(--field)', color: 'var(--text-3)' }}>You&apos;re on <Swap pro={pro}>{['Pro', 'Lite']}</Swap></button>
@@ -224,6 +247,7 @@ export function SubscriptionView() {
             <h2><Swap pro={pro}>{['Unlock everything with Pro', 'Start with the essentials']}</Swap></h2>
             <p className="muted"><Swap pro={pro}>{['Every feature, unlimited — calls, broadcasts, voicemail, recording and more.', 'The essentials to stay connected. Upgrade to Pro anytime.']}</Swap></p>
           </div>
+          <ManageCard />
           <div className="sub-grid">
             <div className="sub-col">
               <TierToggle o={o} />
