@@ -73,6 +73,21 @@ const store = {
 const uid = () => getData().user.id || '';
 const attemptKey = () => `wc-pay-attempt:${uid()}`;
 const subKey = () => `wc-pay-sub:${uid()}`;
+const subsKey = () => `wc-pay-subs:${uid()}`;
+
+/** Every recurring paymentId created in this browser for this account (newest first), so Manage
+    finds the subscription even if this tab never saw its confirmation. */
+function knownSubs(): string[] {
+  try { const v = JSON.parse(store.get(subsKey()) ?? '[]'); return Array.isArray(v) ? v.filter((x) => typeof x === 'string' && UUID.test(x)) : []; } catch { return []; }
+}
+function rememberSub(id: string) {
+  if (!uid()) return;
+  store.set(subsKey(), JSON.stringify([id, ...knownSubs().filter((x) => x !== id)].slice(0, 10)), true);
+}
+function forgetSub(id: string) {
+  store.set(subsKey(), JSON.stringify(knownSubs().filter((x) => x !== id)), true);
+  if (store.get(subKey()) === id) store.del(subKey());
+}
 
 function readAttempt(): Attempt | null {
   if (!uid()) return null;
@@ -144,6 +159,7 @@ export async function buyWebPlan(key: string): Promise<boolean> {
     if (r.ok && r.data?.paymentId && r.data.checkout) {
       a = { ...a, paymentId: r.data.paymentId };
       saveAttempt(a); // before leaving the page
+      if (a.type === 'RECURRING') rememberSub(a.paymentId!);
       const c = r.data.checkout;
       usePay.setState({ view: r.data, checkoutUrl: c.type === 'redirect' ? c.url : null });
       await openCheckout(c, a);
@@ -151,7 +167,7 @@ export async function buyWebPlan(key: string): Promise<boolean> {
     }
     // 502 "outcome unknown" names the local payment id: keep it and follow its status.
     const ref = r.message.match(UUID)?.[0];
-    if (ref) { saveAttempt({ ...a, paymentId: ref.toLowerCase() }); usePay.setState({ view: null }); openPendingPanel(); return true; }
+    if (ref) { saveAttempt({ ...a, paymentId: ref.toLowerCase() }); if (a.type === 'RECURRING') rememberSub(ref.toLowerCase()); usePay.setState({ view: null }); openPendingPanel(); return true; }
     // 409 / 422 / 503 mean nothing was created; any other failure keeps the key for a safe retry.
     if ([409, 422, 503].includes(r.code) && !/reconcil/i.test(r.message)) clearAttempt();
     await alertDialog(
@@ -247,7 +263,7 @@ export async function checkPayment({ force = false }: { force?: boolean } = {}):
 async function apply(v: PayView, a: Attempt) {
   if (v.status === 'SUCCEEDED' && v.fulfillmentStatus === 'FULFILLED') {
     clearAttempt();
-    if (v.paymentType === 'RECURRING') store.set(subKey(), v.paymentId, true);
+    if (v.paymentType === 'RECURRING') { store.set(subKey(), v.paymentId, true); rememberSub(v.paymentId); }
     await Promise.all([loadCredit(), loadSubscription()]);
     showPayResult(v.paymentType === 'ONE_TIME'
       ? { status: 'success', title: 'Payment successful', message: 'Your coins have been added to your balance.' }
@@ -313,13 +329,22 @@ export async function resumePendingPayment() {
 
 /* ---------- subscription management ---------- */
 
-/** Loads Manage details of the web subscription bought in this browser (if any). */
+/** Loads Manage details of the paid web subscription bought in this browser (if any): checks the
+    known recurring paymentIds, newest first, and keeps the first one the backend says was paid. */
 export async function loadSubscription() {
-  const id = uid() ? store.get(subKey()) : null;
-  if (!id) { usePay.setState({ sub: null }); return; }
-  const r = await wc<PayView>('payManage', { paymentId: id });
-  if (r.ok && r.data) usePay.setState({ sub: r.data });
-  else if (r.code === 404 || r.code === 422) { store.del(subKey()); usePay.setState({ sub: null }); }
+  if (!uid()) { usePay.setState({ sub: null }); return; }
+  const saved = store.get(subKey());
+  const ids = [...new Set([...(saved ? [saved] : []), ...knownSubs()])];
+  for (const id of ids) {
+    const r = await wc<PayView>('payManage', { paymentId: id });
+    if (r.ok && r.data) {
+      const paid = r.data.status === 'SUCCEEDED' || r.data.fulfillmentStatus === 'FULFILLED' || !!r.data.fulfilledAt;
+      const over = ['cancelled', 'completed', 'expired'].includes(r.data.subscriptionStatus ?? '') && !r.data.cancelAtPeriodEnd;
+      if (paid && !over) { store.set(subKey(), id, true); usePay.setState({ sub: r.data }); return; }
+      if (r.data.status === 'EXPIRED' || over) forgetSub(id);
+    } else if (r.code === 404 || r.code === 422) forgetSub(id);
+  }
+  usePay.setState({ sub: null });
 }
 
 /** Stops auto-renewal of the web subscription; access continues until the paid period ends. */
