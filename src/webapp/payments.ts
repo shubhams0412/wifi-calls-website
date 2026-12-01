@@ -104,6 +104,7 @@ function saveAttempt(a: Attempt) {
   usePay.setState({ attempt: a });
 }
 function clearAttempt() {
+  stopWatching();
   store.del(attemptKey());
   usePay.setState({ attempt: null, view: null, checkoutUrl: null, showPending: false });
 }
@@ -143,12 +144,21 @@ export async function buyWebPlan(key: string): Promise<boolean> {
   const plan = webPlan(key);
   if (!plan) { await alertDialog('Plan unavailable', 'This plan can’t be bought on the web right now. Please pick another one.'); return false; }
 
+  // Subscriptions open Razorpay in a new tab. Browsers only allow that during the click itself
+  // (not after waiting for the backend), so open a blank tab now and send it to checkout later.
+  const tab = plan.paymentType === 'RECURRING' ? openBlankTab() : null;
+  const closeTab = () => { try { tab?.close(); } catch { /* already closed */ } };
+
   let a = readAttempt();
   if (a?.paymentId) {
     // An earlier purchase is unresolved: check it rather than start another.
     await checkPayment({ force: true });
     a = readAttempt();
-    if (a?.paymentId) { openPendingPanel(); return true; }
+    if (a?.paymentId) {
+      const url = usePay.getState().checkoutUrl;
+      if (url && tab && a.plan === key) { sendTab(tab, url); watchPayment(); return true; }
+      closeTab(); openPendingPanel(); return true;
+    }
   }
   // Same plan as an attempt that never got an answer: reuse its key, so it can't be bought twice.
   if (!a || a.plan !== key) { a = { key: newKey(), plan: key, type: plan.paymentType, at: Date.now() }; saveAttempt(a); }
@@ -162,9 +172,10 @@ export async function buyWebPlan(key: string): Promise<boolean> {
       if (a.type === 'RECURRING') rememberSub(a.paymentId!);
       const c = r.data.checkout;
       usePay.setState({ view: r.data, checkoutUrl: c.type === 'redirect' ? c.url : null });
-      await openCheckout(c, a);
+      await openCheckout(c, a, tab);
       return true;
     }
+    closeTab();
     // 502 "outcome unknown" names the local payment id: keep it and follow its status.
     const ref = r.message.match(UUID)?.[0];
     if (ref) { saveAttempt({ ...a, paymentId: ref.toLowerCase() }); if (a.type === 'RECURRING') rememberSub(ref.toLowerCase()); usePay.setState({ view: null }); openPendingPanel(); return true; }
@@ -180,24 +191,28 @@ export async function buyWebPlan(key: string): Promise<boolean> {
   }
 }
 
-async function openCheckout(c: Checkout, a: Attempt) {
+async function openCheckout(c: Checkout, a: Attempt, tab: Window | null) {
   if (c.type === 'redirect') {
     if (a.type === 'ONE_TIME') {
+      try { tab?.close(); } catch { /* none */ }
       // Payment Links come back to /app on their own; the saved attempt picks up from there.
       store.set(RETURN_TO, window.location.pathname + window.location.search);
       window.location.assign(c.url);
       return;
     }
-    // Hosted subscription links don't redirect back: the user opens them in a new tab from the
-    // pending panel ("Open checkout") and this tab keeps checking the status.
-    openPendingPanel();
+    // Hosted subscription links don't redirect back: Razorpay opens in the tab made during the
+    // click, and this tab checks the status in the background (success popup when confirmed).
+    if (tab) { sendTab(tab, c.url); watchPayment(); return; }
+    // The browser refused a new tab: go to checkout in this tab; the attempt resumes on return.
+    window.location.assign(c.url);
     return;
   }
+  try { tab?.close(); } catch { /* none */ }
   try {
     const Razorpay = await loadRazorpay();
     await new Promise<void>((resolve) => {
       let done = false;
-      const finish = () => { if (!done) { done = true; restoreScroll(); openPendingPanel(); void checkPayment({ force: true }); resolve(); } };
+      const finish = () => { if (!done) { done = true; restoreScroll(); watchPayment(); void checkPayment({ force: true }); resolve(); } };
       const rzp = new Razorpay({
         key: c.options.key,
         ...(c.options.subscription_id ? { subscription_id: c.options.subscription_id } : {}),
@@ -235,6 +250,47 @@ function loadRazorpay(): Promise<RazorpayCtor> {
 function restoreScroll() {
   document.body.style.overflow = '';
   document.documentElement.style.overflow = '';
+}
+
+/** A blank tab opened during the click, so it isn't blocked as a popup. */
+function openBlankTab(): Window | null {
+  try {
+    const w = window.open('', '_blank');
+    if (!w) return null;
+    w.document.title = 'Opening Razorpay…';
+    w.document.body.innerHTML = '<p style="font:16px system-ui;padding:40px;color:#555">Opening secure checkout…</p>';
+    return w;
+  } catch { return null; }
+}
+function sendTab(tab: Window, url: string) {
+  try { tab.opener = null; tab.location.href = url; tab.focus(); } catch { window.location.assign(url); return; }
+  toast('Complete the payment in the Razorpay tab. We’ll confirm it here.');
+}
+
+/* ---------- background status checks (no panel) ---------- */
+
+let pollTimer: ReturnType<typeof setInterval> | null = null;
+const onBack = () => { if (document.visibilityState === 'visible') void checkPayment(); };
+/** Checks the attempt every 10 s for 5 minutes while this tab is visible, and whenever the user
+    comes back to it, until the backend resolves it (success / expired popups come from apply()). */
+export function watchPayment() {
+  if (typeof window === 'undefined') return;
+  stopWatching();
+  const since = Date.now();
+  pollTimer = setInterval(() => {
+    if (!readAttempt()?.paymentId) return stopWatching();
+    if (Date.now() - since > 5 * 60_000) { if (pollTimer) clearInterval(pollTimer); pollTimer = null; return; }
+    if (document.visibilityState === 'visible') void checkPayment();
+  }, STATUS_EVERY_MS);
+  window.addEventListener('focus', onBack);
+  document.addEventListener('visibilitychange', onBack);
+}
+function stopWatching() {
+  if (pollTimer) clearInterval(pollTimer);
+  pollTimer = null;
+  if (typeof window === 'undefined') return;
+  window.removeEventListener('focus', onBack);
+  document.removeEventListener('visibilitychange', onBack);
 }
 
 /* ---------- status ---------- */
@@ -307,8 +363,8 @@ export async function resumePendingPayment() {
   usePay.setState({ attempt: a });
   if (a?.paymentId) {
     await checkPayment({ force: true });
-    // Still unresolved: show it if the user is coming back from checkout or started it recently.
-    if (readAttempt()?.paymentId && (returned || Date.now() - a.at < 2 * 3600_000)) openPendingPanel();
+    // Still unresolved: keep checking quietly (the "payment is pending" chip opens the details).
+    if (readAttempt()?.paymentId) watchPayment();
     return;
   }
   if (returned) {
