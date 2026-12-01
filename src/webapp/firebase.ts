@@ -57,19 +57,30 @@ const MESSAGES: Record<string, string> = {
 export function firebaseMessage(error: unknown) {
   const code = (error as { code?: string })?.code ?? '';
   console.warn('[firebase]', code || error);
-  return MESSAGES[code] ?? `We couldn’t send the code. Please try again.${code ? ` (${code.replace('auth/', '')})` : ''}`;
+  if (MESSAGES[code]) return MESSAGES[code];
+  // No Firebase code: usually reCAPTCHA / App Check (e.g. this domain isn't allowed for the site key).
+  const detail = code ? code.replace('auth/', '') : String((error as { message?: string })?.message ?? '').slice(0, 120);
+  return `We couldn’t send the code. Please try again.${detail ? ` (${detail})` : ''}`;
 }
 
 /** Texts a code to `phone` (E.164). `buttonId` hosts the invisible reCAPTCHA. Throws with a readable message. */
 export async function sendCode(phone: string, buttonId: string): Promise<void> {
   const a = await auth();
   const { RecaptchaVerifier, signInWithPhoneNumber } = await import('firebase/auth');
-  verifier?.clear();
-  verifier = new RecaptchaVerifier(a, buttonId, { size: 'invisible' });
+  // A fresh element every time: reCAPTCHA refuses to render twice into the same element, which
+  // broke retries ("already rendered", with no Firebase error code).
+  try { verifier?.clear(); } catch { /* already gone */ }
+  const host = document.getElementById(buttonId);
+  if (!host) throw new Error('Please reload the page and try again.');
+  host.replaceChildren();
+  const el = document.createElement('div');
+  host.appendChild(el);
+  verifier = new RecaptchaVerifier(a, el, { size: 'invisible' });
   try {
     pending = await signInWithPhoneNumber(a, phone, verifier);
   } catch (error) {
-    verifier?.clear(); verifier = null;
+    try { verifier?.clear(); } catch { /* already gone */ }
+    verifier = null;
     throw new Error(firebaseMessage(error));
   }
 }
