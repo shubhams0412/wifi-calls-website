@@ -53,6 +53,8 @@
 .wa-root .sub-head p { margin: 0; }
 .wa-root .manage-card { margin: 4px 0 18px; box-shadow: none; border: 1px solid var(--hairline); }
 .wa-root .manage-row { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; margin-top: 8px; }
+/* Text keeps at least ~220px; below that the Cancel button moves under it instead of squeezing it. */
+.wa-root .manage-row .mr-text { flex: 1 1 220px; min-width: 0; }
 .wa-root .manage-row + .manage-row { border-top: 1px solid var(--hairline); padding-top: 12px; margin-top: 12px; }
 .wa-root .sub-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(330px, 1fr)); gap: 18px; align-items: start; }
 .wa-root .sub-col { display: flex; flex-direction: column; gap: 14px; }

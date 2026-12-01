@@ -130,6 +130,8 @@
 .wa-root .placeholder h2 { color: var(--text); font-size: 20px; margin: 0 0 6px; }
 .wa-root .content { width: 100%; max-width: 720px; margin: 0 auto; padding: 16px 20px 40px; display: flex; flex-direction: column; gap: 16px; }
 .wa-root .content.narrow { max-width: 520px; }
+/* Wide desktops: detail screens (account, coins, settings…) were a thin column in a big pane. */
+@media (min-width: 1200px) { .wa-root .content.narrow { max-width: 600px; } }
 .wa-root .btn {
   display: inline-flex; align-items: center; justify-content: center; gap: 8px;
   height: 56px; padding: 0 22px; border-radius: var(--r-button); font-weight: 700; font-size: 17px;
@@ -171,6 +173,10 @@
   font-size: 11px; font-weight: 700; display: inline-grid; place-items: center;
 }
 .wa-root .pill-tag { font-size: 9px; font-weight: 700; padding: 2px 6px; border-radius: 999px; background: var(--accent-soft); color: var(--primary); text-transform: none; }
+/* Call rows: the type badge (Video Call, WiFi Call…) always shows in full; the text before it truncates. */
+.wa-root .call-sub { display: flex; align-items: center; gap: 5px; min-width: 0; }
+.wa-root .call-sub .cs-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.wa-root .call-sub .pill-tag { flex-shrink: 0; }
 .wa-root .pro-pill { display: inline-flex; align-items: center; gap: 4px; font-size: 11px; font-weight: 800; color: #fff; background: var(--brand-grad-h); padding: 4px 10px; border-radius: 999px; }
 .wa-root .seg {
   display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; background: var(--field);

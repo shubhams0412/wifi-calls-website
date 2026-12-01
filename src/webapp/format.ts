@@ -12,8 +12,34 @@ export function fmtPhone(raw: string | null | undefined): string {
   if (!d) return '';
   if (d.length === 11 && d[0] === '1') return `+1 (${d.slice(1, 4)}) ${d.slice(4, 7)}-${d.slice(7)}`;
   if (d.length === 10) return `(${d.slice(0, 3)}) ${d.slice(3, 6)}-${d.slice(6)}`;
-  if (String(raw).trim()[0] === '+') return '+' + d;
+  if (String(raw).trim()[0] === '+') return fmtIntl(d);
   return d;
+}
+
+// ITU calling codes: 1 and 7 are one digit, these are two digits, everything else is three.
+const CC2 = new Set('20 27 30 31 32 33 34 36 39 40 41 43 44 45 46 47 48 49 51 52 53 54 55 56 57 58 60 61 62 63 64 65 66 81 82 84 86 90 91 92 93 94 95 98'.split(' '));
+/** National-number grouping for common countries; others get readable groups ending in 4. */
+const GROUPS: Record<string, number[]> = { '91': [5, 5], '44': [4, 6], '61': [3, 3, 3], '49': [3, 4, 4], '33': [1, 2, 2, 2, 2], '971': [2, 3, 4], '65': [4, 4], '86': [3, 4, 4] };
+
+/** "+919586661481" → "+91 95866 61481", "+447700900123" → "+44 7700 900123". */
+function fmtIntl(d: string): string {
+  const cc = d[0] === '1' || d[0] === '7' ? d[0] : CC2.has(d.slice(0, 2)) ? d.slice(0, 2) : d.slice(0, 3);
+  const n = d.slice(cc.length);
+  if (n.length < 5) return '+' + d;
+  const sizes = GROUPS[cc] && GROUPS[cc].reduce((a, b) => a + b, 0) === n.length ? GROUPS[cc] : chunks(n.length);
+  const parts: string[] = [];
+  let i = 0;
+  for (const size of sizes) { parts.push(n.slice(i, i + size)); i += size; }
+  return `+${cc} ${parts.join(' ')}`;
+}
+/** Group sizes for a number of the given length: 3s, ending in a group of 4 (10 → 3 3 4, 8 → 4 4). */
+function chunks(len: number): number[] {
+  if (len <= 6) return [len];
+  const out = [4];
+  let left = len - 4;
+  while (left > 4) { out.unshift(3); left -= 3; }
+  out.unshift(left);
+  return out;
 }
 
 /** As-you-type formatting for a national number. */

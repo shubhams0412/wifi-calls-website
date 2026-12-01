@@ -74,10 +74,12 @@ function Recents({ filter, setFilter, current }: { filter: 'all' | 'missed'; set
                 <span className="circle-ic" style={tint(callTint(c))}><Icon name={callIcon(c)} /></span>
                 <div className="body">
                   <div className={cx('t', isMissed(c) && 'danger')}>{name}</div>
-                  <div className="s">
-                    {label}
-                    {c.dur > 0 && <> · <span className="mono" style={{ fontSize: 11, fontWeight: 600 }}>{fmtDur(c.dur)}</span></>}
-                    {BADGE[c.type] && <> <span className="pill-tag">{BADGE[c.type]}</span></>}
+                  <div className="s call-sub">
+                    <span className="cs-text">
+                      {label}
+                      {c.dur > 0 && <> · <span className="mono" style={{ fontSize: 11, fontWeight: 600 }}>{fmtDur(c.dur)}</span></>}
+                    </span>
+                    {BADGE[c.type] && <span className="pill-tag">{BADGE[c.type]}</span>}
                   </div>
                 </div>
                 <div className="trail">

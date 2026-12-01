@@ -163,7 +163,7 @@ function ManageCard() {
         const until = fmtDate(sub.periodEnd);
         return (
           <div className="manage-row" key={sub.paymentId}>
-            <div style={{ flex: 1, minWidth: 0 }}>
+            <div className="mr-text">
               <div style={{ fontWeight: 700 }}>{planName(sub.plan)} <span className="chip soft" style={{ fontSize: 11, padding: '2px 8px', marginLeft: 6 }}>Web</span></div>
               <div className="tiny muted">
                 {sub.cancelAtPeriodEnd ? `Auto-renew is off${until ? ` · access until ${until}` : ''}` : until ? `Paid through ${until} · renews automatically` : 'Active · renews automatically'}
@@ -178,7 +178,7 @@ function ManageCard() {
         );
       }) : (
         <div className="manage-row">
-          <div style={{ flex: 1, minWidth: 0 }}>
+          <div className="mr-text">
             <div style={{ fontWeight: 700 }}>{tier === 'pro' ? 'Pro' : 'Lite'} plan active</div>
             <div className="tiny muted">Bought in the iPhone app. Manage or cancel it on your iPhone: Settings → your name → Subscriptions.</div>
           </div>
